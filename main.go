@@ -5,8 +5,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
+	"runtime"
 	"sync"
 
 	"charm.land/log/v2"
@@ -14,9 +16,14 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+const VERSION = "0.0.1"
+var VerCopy = fmt.Sprintf("rta-data-puller v%s (%s/%s)", VERSION, runtime.GOOS, runtime.GOARCH)
+
 var app = &cli.Command{
 	Name:  "rta-data-puller",
 	Usage: "Pull and clean data from Cleveland's RTA API",
+	Version: VerCopy,
+	EnableShellCompletion: true,
 	Before: func(ctx context.Context, _ *cli.Command) (context.Context, error) {
 		missingEnv := false
 
