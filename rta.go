@@ -22,6 +22,9 @@ type compare struct {
 	a, b string
 }
 
+// downloadAndKeep continuously downloads the url and stores it in env('DOWNLOAD_FOLDER'). 
+// it deletes the newer file if it is byte-for-byte identical the the previously downloaded file.
+
 func downloadAndKeep(ctx context.Context, url string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	log.Infof("Starting %s", extractName(url))
@@ -39,11 +42,21 @@ func downloadAndKeep(ctx context.Context, url string) error {
 		}
 	}()
 
+	downloadTick := 15
+	if tick := os.Getenv("DOWNLOAD_TICK"); tick != "" {
+		tickInt, err := strconv.ParseInt(tick, 10, 0)
+		if err != nil {
+			log.Error("could not parse env('DOWNLOAD_TICK')", "wanted", "a number like 15", "got", tick)
+		} else {
+			downloadTick = int(tickInt)
+		}
+	}
+
 
 	for {
 		select {
 			// I guess this just waits for the first 15s before cooking
-		case <-time.Tick(time.Second * 15):
+		case <-time.Tick(time.Second * time.Duration(downloadTick)):
 			log.Debug("tick", "count", tickCounter)
 			if yay, err := download(ctx, url); err != nil {
 				log.Error(err, "url", url)
