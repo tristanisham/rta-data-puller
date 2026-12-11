@@ -1,3 +1,5 @@
+// Copyright 2026 Tristan Isham. All rights reserved.
+
 package main
 
 import (

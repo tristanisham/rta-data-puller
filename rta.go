@@ -1,3 +1,5 @@
+// Copyright 2026 Tristan Isham. All rights reserved.
+
 package main
 
 import (
@@ -17,15 +19,16 @@ import (
 func downloadAndKeep(ctx context.Context, url string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	log.Infof("Starting %s", extractName(url))
-
+	tickCounter := 1
 	for {
 		select {
 			// I guess this just waits for the first 15s before cooking
 		case <-time.Tick(time.Second * 15):
-			log.Debug("tick")
+			log.Debug("tick", "count", tickCounter)
 			if err := download(ctx, url); err != nil {
 				log.Error(err, "url", url)
 			}
+			tickCounter++
 		case <-ctx.Done():
 			errMsg := fmt.Errorf("shutting down service: %w", ctx.Err())
 			log.Info("shutting down service", "url", url, "err", ctx.Err())
