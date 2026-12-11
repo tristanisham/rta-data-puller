@@ -1,4 +1,4 @@
-module github.com/tristanisham/rta
+module github.com/tristanisham/rta-data-puller
 
 go 1.27.4
 
