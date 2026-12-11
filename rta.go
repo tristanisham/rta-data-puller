@@ -78,7 +78,15 @@ func download(ctx context.Context, path string) error {
 			return context.Cause(ctx)
 		}
 	} else {
-		outFile, err = os.Create(filepath.Join(d, downloadName))
+		folderName := strings.TrimSuffix(downloadName, filepath.Ext(downloadName))
+		outFilePath := filepath.Join(d, folderName, downloadName)
+		os.MkdirAll(filepath.Dir(outFilePath), 0755)
+		outFile, err = os.Create(outFilePath)
+		if err != nil {
+			log.Error("unable to create file", "err", err)
+			cancel(fmt.Errorf("unable to create file: %w", err))
+			return context.Cause(ctx)
+		}
 	}
 
 	defer outFile.Close()
@@ -88,7 +96,8 @@ func download(ctx context.Context, path string) error {
 		cancel(fmt.Errorf("failed to write %s", outFile.Name()))
 		return context.Cause(ctx)
 	}
-	log.Infof("wrote %db to %s in %ds (including http)", n, outFile.Name(), time.Since(start).Round(time.Millisecond))
+	elapsedMs := float64(time.Since(start)) / float64(time.Millisecond)
+	log.Infof("wrote %db to %q in %.2fms (including http)", n, outFile.Name(), elapsedMs)
 
 	return nil
 }
