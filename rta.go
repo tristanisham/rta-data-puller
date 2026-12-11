@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -10,23 +11,53 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"charm.land/log/v2"
 )
 
+type compare struct {
+	a, b string
+}
+
 func downloadAndKeep(ctx context.Context, url string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	log.Infof("Starting %s", extractName(url))
 	tickCounter := 1
+
+
+	c := compare{}
+	compareChan := make(chan compare)
+
+	go func() {
+		for c := range compareChan {
+			if err, _ := compareDownloads(c.a, c.b); err != nil {
+				log.Debug(err)
+			}
+		}
+	}()
+
+
 	for {
 		select {
 			// I guess this just waits for the first 15s before cooking
 		case <-time.Tick(time.Second * 15):
 			log.Debug("tick", "count", tickCounter)
-			if err := download(ctx, url); err != nil {
+			if yay, err := download(ctx, url); err != nil {
 				log.Error(err, "url", url)
+			} else {
+				if c.a == "" {
+					c.a = yay
+				} else if c.b == "" {
+					c.b = yay
+
+					// send that shit out
+					compareChan <- c
+					c.a = ""
+					c.b = ""
+				}
 			}
 			tickCounter++
 		case <-ctx.Done():
@@ -39,7 +70,7 @@ func downloadAndKeep(ctx context.Context, url string) error {
 
 }
 
-func download(ctx context.Context, path string) error {
+func download(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
@@ -50,7 +81,7 @@ func download(ctx context.Context, path string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		cancel(fmt.Errorf("could not craft request: %w", err))
-		return context.Cause(ctx)
+		return "", context.Cause(ctx)
 	}
 
 	client := http.Client{
@@ -59,7 +90,7 @@ func download(ctx context.Context, path string) error {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	log.Debug("HTTP RESP", "status", resp.StatusCode, "content-length", resp.ContentLength)
@@ -67,7 +98,7 @@ func download(ctx context.Context, path string) error {
 	if resp.StatusCode != http.StatusOK {
 		log.Warn("non 200 response", "want", 200, "have", resp.StatusCode)
 		cancel(fmt.Errorf("%w: wanted=200, received=%d", ErrBadResponse, resp.StatusCode))
-		return context.Cause(ctx)
+		return "", context.Cause(ctx)
 	}
 
 	downloadName := fmt.Sprintf("%d-%s.pb", time.Now().Unix(), pathName)
@@ -78,7 +109,7 @@ func download(ctx context.Context, path string) error {
 		if err != nil {
 			log.Error("unable to create temp file", "err", err)
 			cancel(fmt.Errorf("unable to create temp file: %w", err))
-			return context.Cause(ctx)
+			return "", context.Cause(ctx)
 		}
 	} else {
 		folderName := strings.TrimSuffix(downloadName, filepath.Ext(downloadName))
@@ -88,7 +119,7 @@ func download(ctx context.Context, path string) error {
 		if err != nil {
 			log.Error("unable to create file", "err", err)
 			cancel(fmt.Errorf("unable to create file: %w", err))
-			return context.Cause(ctx)
+			return "", context.Cause(ctx)
 		}
 	}
 
@@ -97,12 +128,12 @@ func download(ctx context.Context, path string) error {
 	n, err := io.Copy(outFile, resp.Body)
 	if err != nil {
 		cancel(fmt.Errorf("failed to write %s", outFile.Name()))
-		return context.Cause(ctx)
+		return "", context.Cause(ctx)
 	}
 	elapsedMs := float64(time.Since(start)) / float64(time.Millisecond)
 	log.Infof("wrote %db to %q in %.2fms (including http)", n, outFile.Name(), elapsedMs)
 
-	return nil
+	return outFile.Name(), nil
 }
 
 
@@ -127,4 +158,47 @@ func extractName(path string) string {
 	}
 
 	return pathName
+}
+
+
+func compareDownloads(a, b string) (error, bool) {
+	aTime, err := downloadTimestamp(a)
+	if err != nil {
+		return err, false
+	}
+	bTime, err := downloadTimestamp(b)
+	if err != nil {
+		return err, false
+	}
+	if aTime.Equal(bTime) {
+		return nil, false
+	}
+	if aTime.After(bTime) {
+		a, b = b, a
+	}
+
+	older, err := os.ReadFile(a)
+	if err != nil {
+		return err, false
+	}
+	newer, err := os.ReadFile(b)
+	if err != nil {
+		return err, false
+	}
+	if !bytes.Equal(older, newer) {
+		return nil, false
+	}
+	if err := os.Remove(b); err != nil {
+		return err, false
+	}
+	return nil, true
+}
+
+func downloadTimestamp(path string) (time.Time, error) {
+	stamp, _, _ := strings.Cut(filepath.Base(path), "-")
+	seconds, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse timestamp from %q: %w", path, err)
+	}
+	return time.Unix(seconds, 0), nil
 }
