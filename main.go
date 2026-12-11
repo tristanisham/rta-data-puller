@@ -46,6 +46,8 @@ func main() {
 		log.Fatal("required ENV not set")
 	}
 
+	
+
 	var wg sync.WaitGroup
 	urls := []string{
 		os.Getenv("RTA_VEHICLE_POS"),
