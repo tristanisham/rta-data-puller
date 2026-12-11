@@ -39,3 +39,12 @@ RTA_ALERTS="https://gtfs-rt.gcrta.vontascloud.com/TMGTFSRealTimeWebService/Alert
 # Polling interval in seconds. Defaults to 15.
 # DOWNLOAD_TICK=15
 ```
+These are valid production values you can copy and paste into a `.env` file at the root of your cloned directory. These variables will also let you configure the application. 
+
+
+## Build
+
+To build this program for yourself, install [Go](https://go.dev) and run `go build .`. It will build the executable for your architecture and operating system in the root of the project directory. 
+
+To build an executable without debugging symbols and references to your local filesystem, you can build with:
+`go build -ldflags="-s -w" -trimpath .`
