@@ -59,8 +59,12 @@ func main() {
 	for _, v := range urls {
 		// https://appliedgo.net/spotlight/go-1.25-waitgroup-go/ this is a cool little QOL upgrade
 		wg.Go(func ()  {
-			downloadAndKeep(ctx, v)
+			if err := downloadAndKeep(ctx, v); err != nil {
+				log.Error(err)
+			}
 		})
 	}
+
+	wg.Wait()
 
 }

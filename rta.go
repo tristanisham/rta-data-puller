@@ -14,22 +14,26 @@ import (
 	"charm.land/log/v2"
 )
 
-func downloadAndKeep(ctx context.Context, url string) {
+func downloadAndKeep(ctx context.Context, url string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
+	log.Infof("Starting %s", extractName(url))
 
 	for {
 		select {
+			// I guess this just waits for the first 15s before cooking
 		case <-time.Tick(time.Second * 15):
 			log.Debug("tick")
 			if err := download(ctx, url); err != nil {
 				log.Error(err, "url", url)
 			}
 		case <-ctx.Done():
+			errMsg := fmt.Errorf("shutting down service: %w", ctx.Err())
 			log.Info("shutting down service", "url", url, "err", ctx.Err())
-			cancel(fmt.Errorf("shutting down service: %w", ctx.Err()))
+			cancel(errMsg)
+			return errMsg
 		}
 	}
+
 }
 
 func download(ctx context.Context, path string) error {
@@ -37,24 +41,8 @@ func download(ctx context.Context, path string) error {
 	defer cancel(nil)
 
 	start := time.Now()
-	u, err := url.Parse(path)
-	var pathName string
-	if err != nil {
-		_, after, found := strings.CutLast(path, "/")
-		if !found {
-			log.Error("could not parse url. Missing path", "url", path)
-		}
-
-		before, _, found := strings.CutLast(after, "?")
-		if !found {
-			log.Info("could not parse url. Missing path", "url", path)
-
-		}
-
-		pathName = before
-	} else {
-		pathName = filepath.Base(u.Path)
-	}
+	
+	pathName := extractName(path)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -100,7 +88,31 @@ func download(ctx context.Context, path string) error {
 		cancel(fmt.Errorf("failed to write %s", outFile.Name()))
 		return context.Cause(ctx)
 	}
-	log.Infof("wrote %db to %s in %ds (including http)", n, time.Since(start).Round(time.Millisecond))
+	log.Infof("wrote %db to %s in %ds (including http)", n, outFile.Name(), time.Since(start).Round(time.Millisecond))
 
 	return nil
+}
+
+
+func extractName(path string) string {
+	u, err := url.Parse(path)
+	var pathName string
+	if err != nil {
+		_, after, found := strings.CutLast(path, "/")
+		if !found {
+			log.Error("could not parse url. Missing path", "url", path)
+		}
+
+		before, _, found := strings.CutLast(after, "?")
+		if !found {
+			log.Info("could not parse url. Missing path", "url", path)
+
+		}
+
+		pathName = before
+	} else {
+		pathName = filepath.Base(u.Path)
+	}
+
+	return pathName
 }
