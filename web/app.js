@@ -1,7 +1,9 @@
+import { findPlaces, nearbyStops, validPoint, clevelandDay } from "./nearby.js";
 import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
 
 const $ = (id) => document.getElementById(id);
-const map = L.map("map").setView([41.495,-81.680],12);
+const map = L.map("map", { zoomControl:false }).setView([41.495,-81.680],12);
+L.control.zoom({position:"topright"}).addTo(map);
 const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxNativeZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
@@ -13,9 +15,11 @@ setStreets();
 const shapes = L.layerGroup().addTo(map), markers = L.layerGroup().addTo(map);
 const names = { vehicles:"Vehicle positions", trips:"Trip updates", modifications:"Trip modifications", alerts:"Service alerts" };
 const fmt = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
-const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",dateStyle:"short"});
 const step = 15_000;
 let demo = false, live = true, playing = false, bounds = {from:null,to:null}, cursor = Date.now(), chosen = null;
+let point, picking=false, nearbyKey="", places;
+const nearbyGroup=L.layerGroup().addTo(map);
+if(matchMedia("(max-width:720px)").matches) $("routes-panel").open=false;
 let activeFrame, routeData = {routes:[],shapes:[]}, scheduleKey, activeRequest, playbackTimer;
 const set = (node,text) => { node.textContent = text; };
 const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
@@ -66,6 +70,7 @@ function vehicleDetails(v,t,when) {
 }
 function render(frame) {
   activeFrame=frame;
+  showNearby();
   const route=$("route").value, f=frame.feeds, vehicles=f.vehicles.records.filter((v)=>!route||v.route===route);
   updateOptions([...f.vehicles.records,...f.trips.records].map(v=>v.route));
   renderShapes(route);
@@ -111,6 +116,81 @@ function render(frame) {
   const changes=[...notices.map(a=>[a.title??"Service alert",a.description]),...mods.map(m=>["Trip modification",`${m.trips.length} trips · ${m.changes.length} changes${m.dates?.length?` · ${m.dates.slice(0,8).join(", ")}`:""}`])];
   $("changes").replaceChildren(...(changes.length?changes.map(([h,b])=>{const e=el("div","");e.className="change";e.append(el("strong",h));if(b)e.append(el("p",b));return e;}):[el("p","No changes in this view.")]));
 }
+function showNearby(force=false) {
+  if(!point) return;
+  const at=activeFrame?.at??cursor;
+  const key=JSON.stringify([point.lat,point.lon,scheduleKey,clevelandDay(at),routeData.stops?.length]);
+  if(!force&&nearbyKey===key) return;
+  nearbyKey=key;
+  const results=nearbyStops(routeData,point,at);
+  const list=$("nearby-results");
+  list.replaceChildren();
+  nearbyGroup.clearLayers();
+  set($("nearby-status"), !routeData.stops?.length ? "No stop index is loaded for this view." :
+    !results.length ? "No scheduled stops within 10 km of that point." :
+    `${results.length} nearby stops · straight-line distance · scheduled for this date`);
+  for(const stop of results) {
+    const row=el("li","");
+    const button=el("button",`${stop.name} · ${stop.distance<1000?Math.round(stop.distance)+" m":(stop.distance/1000).toFixed(1)+" km"}`);
+    button.type="button";
+    const select=()=>map.setView([stop.lat,stop.lon],Math.max(map.getZoom(),15));
+    button.addEventListener("click",select);
+    row.append(button, el("p",stop.lines.map(l=>[routeName(l.route),l.headsign].filter(Boolean).join(" → ")).join(" · ")));
+    list.append(row);
+    L.circleMarker([stop.lat,stop.lon],{color:"#235d99",fillOpacity:.85,radius:5}).addTo(nearbyGroup).on("click",select);
+  }
+}
+function setPoint(p) {
+  if(!validPoint(p)) return;
+  point=p;
+  $("routes-panel").open=true;
+  showNearby(true);
+}
+function togglePick(force) {
+  picking=force??!picking;
+  $("pick-point").setAttribute("aria-pressed",String(picking));
+  $("map").classList.toggle("picking",picking);
+  if(picking) {
+    set($("nearby-status"),"Tap the map to find nearby stops. Press Escape to cancel.");
+    if(matchMedia("(max-width:720px)").matches) $("routes-panel").open=false;
+    $("map").focus();
+  } else if(!point) set($("nearby-status"),"Search, use your location, or pick a point on the map.");
+}
+$("pick-point").addEventListener("click",()=>togglePick());
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&picking) {togglePick(false);$("routes-panel").open=true;$("pick-point").focus();}});
+map.on("click",e=>{if(picking) {togglePick(false);setPoint({lat:e.latlng.lat,lon:e.latlng.lng});}});
+$("locate").addEventListener("click",()=>{
+  $("routes-panel").open=true;
+  if(!navigator.geolocation){set($("nearby-status"),"Location unavailable. Try search or pick a point on the map.");return;}
+  const button=$("locate"); button.disabled=true;
+  set($("nearby-status"),"Waiting for location permission…");
+  navigator.geolocation.getCurrentPosition(p=>{
+    button.disabled=false;
+    setPoint({lat:p.coords.latitude,lon:p.coords.longitude});
+  },()=>{
+    button.disabled=false;
+    set($("nearby-status"),"Couldn't use your location. Try search or pick a point on the map.");
+  },{enableHighAccuracy:false,timeout:8000,maximumAge:60000});
+});
+$("place-search").addEventListener("submit",async e=>{
+  e.preventDefault(); $("routes-panel").open=true;
+  // The address is matched locally. It is never in a URL, request body, or log.
+  const term=$("place").value.trim();
+  const button=e.currentTarget.querySelector("button");
+  button.disabled=true;
+  try {
+    places??=await api("/address-index.json").then(v=>Array.isArray(v)?v:[]).catch(()=>[]);
+    const matches=findPlaces([...(routeData.stops??[]),...places],term);
+    if(matches.length===1) return setPoint(matches[0]);
+    const list=$("nearby-results"); list.replaceChildren();
+    set($("nearby-status"),matches.length?"Choose a matching place.":!places.length?
+      "No matching stop. No address index is loaded yet; try location or pick a point.":"No matching address or stop.");
+    for(const place of matches) {
+      const row=el("li",""), pick=el("button",place.name);
+      pick.addEventListener("click",()=>setPoint(place));row.append(pick);list.append(row);
+    }
+  }finally{button.disabled=false;}
+});
 function controls() {
   const history=bounds.from!==null;
   $("scrub").disabled=!history;
@@ -124,7 +204,7 @@ function controls() {
 async function frame(force=false) {
   controls();
   const t=live?null:Math.max(bounds.from??0,Math.floor(cursor/step)*step);
-  const key=day.format(t??Date.now());
+  const key=clevelandDay(t??Date.now());
   activeRequest?.abort();
   const request=new AbortController(); activeRequest=request;
   try{
