@@ -1,50 +1,25 @@
-# RTA Data Puller
+# Cleveland Transit Replay
 
-A service written in Go for pulling and cleaning data from Cleveland's RTA API
+A Cloudflare Worker for watching Greater Cleveland RTA reports and replaying recorded snapshots on a map. The original Go collector is preserved on [`archive/go-collector`](https://github.com/tristanisham/rta-data-puller/tree/archive/go-collector).
 
-## Copyright
+## Run the preview
 
-Copyright 2026 Tristan Isham. All rights reserved. 
-
-This code is predominantly written by hand and is [subject to copyright according to U.S. law](https://www.congress.gov/crs-product/LSB10922#:~:text=Do%20Copyrighted%20Works%20Require%20a%20Human%20Author%3F). 
-
-If you would like to use this code for your own service, please read [LICENSE](./LICENSE) for terms. You must email me at my firstname@lastname.co. Without my explicit written consent, you are not granted a license. 
-
-## Environment variables
+With Node.js 24 or newer:
 
 ```sh
-# API key if referenced by feed URLs in .env.
-RTA_API_KEY="e1610d01cd4aac87f63158c9321ddadc"
-
-# Data URLs
-
-# Vehicle positions feed URL (required).
-RTA_VEHICLE_POS="https://api.goswift.ly/real-time/cleveland/gtfs-rt-vehicle-positions?apiKey=${RTA_API_KEY}"
-
-# Trip updates feed URL (required).
-RTA_TRIP_UPDATES="https://api.goswift.ly/real-time/cleveland/gtfs-rt-trip-updates?apiKey=${RTA_API_KEY}"
-
-# Trip modifications feed URL (required).
-RTA_TRIP_MODS="https://api.goswift.ly/real-time/cleveland/gtfs-rt-trip-modifications?apiKey=${RTA_API_KEY}"
-
-# Service alerts feed URL (required).
-RTA_ALERTS="https://gtfs-rt.gcrta.vontascloud.com/TMGTFSRealTimeWebService/Alert/Alerts.pb"
-
-# Set to any nonempty value to enable debug logging.
-# RTA_DEBUG=1
-
-# Output directory. Defaults to the system temporary directory.
-# DOWNLOAD_FOLDER="/path/to/downloads"
-
-# Polling interval in seconds. Defaults to 15.
-# DOWNLOAD_TICK=15
+npm ci
+npm test
+npm run build
+npm run dev
 ```
-These are valid production values you can copy and paste into a `.env` file at the root of your cloned directory. These variables will also let you configure the application. 
 
+The default app runs with both upstream ingest and public display of real records disabled. The clearly labeled synthetic demo supports route selection, clickable vehicles, a timeline scrubber, jump-to-time, playback at different speeds, and service changes. It makes no transit feed or basemap requests. The route map uses versioned GCRTA shapes when loaded; it does not compute passenger itineraries.
 
-## Build
+## How it works
 
-To build this program for yourself, install [Go](https://go.dev) and run `go build .`. It will build the executable for your architecture and operating system in the root of the project directory. 
+- One scheduled Worker collects vehicle positions, trip updates, trip modifications and service alerts at individually configured, approved intervals. It uses fixed HTTPS endpoint allowlists, a descriptive User-Agent, a bounded response, a per-feed collection claim, and `Retry-After`/backoff. Visitors never create upstream requests. The current scheduler is minute-granularity.
+- D1 indexes every successful observation by feed and collection time, with the separate upstream header time. Private R2 keeps the exact protobuf bytes for every distinct response within a UTC day, with identical byte snapshots sharing an object. Realtime projections and static route schedules also live in R2. Neither original protobuf downloads nor proxying to providers are public features.
+- Replay picks the latest observation at or before the chosen instant for each feed. It shows missing or stale feed states rather than showing later data or inventing motion. Marker timestamps are the source reports; the timeline uses collection time. A delay is unknown if there is no matching, sufficiently fresh prediction. Archived history starts when authorized collection begins or when compatible, licensed data is backfilled.
+- The visible source is Greater Cleveland Regional Transit Authority, with Swiftly and Vontas identified where applicable. The app is independent and not endorsed by GCRTA.
 
-To build an executable without debugging symbols and references to your local filesystem, you can build with:
-`go build -ldflags="-s -w" -trimpath .`
+Use [the launch checklist](docs/launch.md) before enabling actual collection or public replay. This branch is not a deployment. Existing repo licensing is unchanged; provider data has separate terms.

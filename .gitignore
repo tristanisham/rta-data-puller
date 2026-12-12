@@ -1,1 +1,12 @@
 .env
+
+node_modules/
+.npm-cache/
+.cf/
+.dev.vars*
+.env*
+dist/
+
+.cloudflare/
+
+/public/vendor/

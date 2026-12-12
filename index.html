@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cleveland Transit Replay</title>
+<link rel="stylesheet" href="/vendor/leaflet.css">
+<link rel="stylesheet" href="/web/style.css">
+<script defer src="/vendor/leaflet.js"></script>
+<script type="module" src="/web/app.js"></script>
+</head>
+<body>
+<header><div><span class="eyebrow">CLEVELAND • TRANSIT ARCHIVE</span><h1>Transit Replay</h1></div><strong id="mode" class="pill">Loading</strong></header>
+<main>
+  <section aria-label="Transit map" class="map-panel">
+    <div class="map-bar"><label>Route <select id="route"><option value="">All routes</option></select></label><output id="count">0 vehicles</output></div>
+    <div id="map" aria-label="Pan and zoom transit map"></div>
+    <div class="timeline" aria-label="Replay controls">
+      <label for="scrub">Timeline <output id="time"></output></label>
+      <input type="range" id="scrub" min="0" max="0" value="0" disabled>
+      <div class="controls">
+       <button id="back" data-history>−1 min</button><button id="play" data-history>Play</button><button id="forward" data-history>+1 min</button>
+       <label>Speed <select id="speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="60">60×</option></select></label>
+       <button id="live">Go live</button>
+      </div>
+      <form id="jump-form"><label>Jump to <input id="jump" type="datetime-local" step="1" required></label><button data-history>Go</button><small>Times shown in your device’s time zone.</small></form>
+    </div>
+  </section>
+  <aside>
+    <section><h2>Vehicle details</h2><div id="vehicle">Select a vehicle marker or a vehicle from the list.</div></section>
+    <section><h2>Service changes</h2><div id="changes">Loading</div></section>
+    <section><h2>Feed status</h2><ul id="status" aria-live="polite"></ul></section>
+    <details><summary>Vehicles in view</summary><ul id="vehicle-list"></ul></details>
+  </aside>
+</main>
+<footer>Transit data source: <a href="https://www.riderta.com/developers">Greater Cleveland Regional Transit Authority (GCRTA)</a>. Realtime feeds supplied via Swiftly and Vontas; routes from GCRTA static GTFS when available. Independent project, not affiliated with or endorsed by GCRTA. Not an official trip planner.</footer>
+</body>
+</html>

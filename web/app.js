@@ -1,0 +1,157 @@
+import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
+
+const $ = (id) => document.getElementById(id);
+const map = L.map("map").setView([41.495,-81.680],12);
+const shapes = L.layerGroup().addTo(map), markers = L.layerGroup().addTo(map);
+const names = { vehicles:"Vehicle positions", trips:"Trip updates", modifications:"Trip modifications", alerts:"Service alerts" };
+const fmt = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
+const day = new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",dateStyle:"short"});
+const step = 15_000;
+let demo = false, live = true, playing = false, bounds = {from:null,to:null}, cursor = Date.now(), chosen = null;
+let activeFrame, routeData = {routes:[],shapes:[]}, scheduleKey, activeRequest, playbackTimer;
+const set = (node,text) => { node.textContent = text; };
+const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
+const routeName = (id) => routeData.routes.find((r)=>r.id===id)?.label ?? id ?? "Route unavailable";
+const localISO = (date) => new Date(date - new Date(date).getTimezoneOffset()*60_000).toISOString().slice(0,19);
+const delayText = (v) => v == null ? "Delay unavailable" : v===0 ? "On time" : `${Math.abs(v) < 60 ? Math.abs(v)+" sec" : (Math.abs(v)/60).toFixed(1)+" min"} ${v>0?"late":"early"}`;
+async function api(path, signal) {
+  const r=await fetch(path,{signal});
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+function updateOptions(ids) {
+  const previous=$("route").value, options=new Map(routeData.routes.map((r)=>[r.id,r.label]));
+  for(const id of ids) if(id && !options.has(id)) options.set(id,id);
+  if(previous && !options.has(previous)) options.set(previous,previous);
+  if ([...$("route").options].map(x=>x.value).join("\0") === ["", ...options.keys()].join("\0")) return;
+  $("route").replaceChildren(new Option("All routes",""),...[...options].map(([id,label])=>new Option(label,id)));
+  $("route").value=previous;
+}
+// GTFS Shape uses Google's 1e5 encoded polyline representation.
+function polyline(text) {
+  const pts=[];let i=0,lat=0,lon=0;
+  const delta=()=>{let result=0,shift=0;for (;;) {
+    const c=(text.charCodeAt(i++)||0)-63;
+    if(c<0||c>63||shift>25)throw Error("bad polyline");
+    result|=(c&31)<<shift;if(c<32)return result&1?~(result>>1):result>>1;shift+=5;
+  }};
+  try{while(i<text.length){lat+=delta();lon+=delta();if(Math.abs(lat)>9e6||Math.abs(lon)>18e6)return [];pts.push([lat/1e5,lon/1e5]);}}catch{return [];}
+  return pts;
+}
+function renderShapes(route) {
+  shapes.clearLayers();
+  for(const s of routeData.shapes) {
+    if (route && route!==s.route) continue;
+    L.polyline(s.points,{color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:"#14604f",weight:route?5:3,opacity:.6,interactive:false}).addTo(shapes);
+  }
+}
+function list(node, texts) {node.replaceChildren(...texts.map(t=>el("li",t)));}
+function vehicleDetails(v,t,when) {
+  const target=$("vehicle");
+  if (!v) {set(target,chosen ? "This vehicle is not in the current frame." : "Select a vehicle marker or a vehicle from the list."); return;}
+  const title = el("strong", `${v.label ?? v.id} · ${routeName(v.route)}`);
+  const report = v.reportedAt ? `Last position at ${fmt.format(v.reportedAt)}${when-v.reportedAt>90_000?" (stale)":""}` : "Position report time unavailable";
+  const predicted = t?.stops.find(s=>s.at && s.at>=when && s.relationship!==1 && s.relationship!==2);
+  target.replaceChildren(title,el("p",delayText(t?.delay ?? predicted?.delay)),el("p",report));
+  if (typeof v.speed==="number" && Number.isFinite(v.speed)) target.append(el("p",`Speed ${Math.round(v.speed*2.23694)} mph`));
+  if (predicted) target.append(el("p",`Next reported stop ${predicted.id ?? predicted.sequence}: ${fmt.format(predicted.at)}`));
+}
+function render(frame) {
+  activeFrame=frame;
+  const route=$("route").value, f=frame.feeds, vehicles=f.vehicles.records.filter((v)=>!route||v.route===route);
+  updateOptions([...f.vehicles.records,...f.trips.records].map(v=>v.route));
+  renderShapes(route);
+  const visibleTrips = new Set(vehicles.map(v=>v.trip));
+  for (const mod of f.modifications.records) for (const d of (mod.detours??[])) {
+    if (!d.trips.some(t=>visibleTrips.has(t))) continue;
+    const points=polyline(d.polyline);
+    if(points.length>1) L.polyline(points,{color:"#a54d1b",dashArray:"6 6",weight:4,interactive:false}).addTo(shapes);
+  }
+  const byTrip=new Map(), seen=new Set();
+  for (const t of f.trips.records) {
+    const key=JSON.stringify([t.trip,t.startDate??null,t.vehicle??null]);
+    if (byTrip.has(key)) seen.add(key);
+    byTrip.set(key,t);
+  }
+  const tripFor = (v) => {
+    if(!v.trip) return null;
+    for(const key of [JSON.stringify([v.trip,v.startDate??null,v.id]),JSON.stringify([v.trip,v.startDate??null,null])]) {
+      const t=byTrip.get(key);
+      if (t && !seen.has(key) && (!t.reportedAt || frame.at-t.reportedAt<=90_000)) return t;
+    }
+    return null;
+  };
+  markers.clearLayers();
+  const oldFocus=document.activeElement?.dataset?.vehicle;
+  const buttons=vehicles.map((v)=>{
+    const t=tripFor(v), d=t?.delay;
+    const click=()=>{chosen=v.id;render(activeFrame);};
+    const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({className:`vehicle-dot ${d==null?"unknown":d>=60?"late":""} ${chosen===v.id?"selected":""}`,iconSize:[15,15]}),title:`${v.label??v.id} · ${routeName(v.route)}`}).addTo(markers).on("click",click);
+    marker.getElement()?.setAttribute("aria-label", `${v.label??v.id}, ${routeName(v.route)}`);
+    const button=el("button",`${v.label??v.id} · ${routeName(v.route)}`); button.dataset.vehicle=v.id; button.addEventListener("click",click);
+    const item=el("li",""); item.append(button); return item;
+  });
+  $("vehicle-list").replaceChildren(...buttons);
+  if(oldFocus) buttons.find(li=>li.firstElementChild.dataset.vehicle===oldFocus)?.firstElementChild.focus();
+  const current=vehicles.find(v=>v.id===chosen);
+  vehicleDetails(current,current?tripFor(current):null,frame.at);
+  set($("count"),`${vehicles.length} vehicles in view`);
+  list($("status"),Object.entries(f).map(([k,v])=>`${names[k]} · ${v.provider} · ${v.state}${v.observedAt?` · fetched ${fmt.format(v.observedAt)}`:""}${v.producerAt?` · source ${fmt.format(v.producerAt)}`:""}`));
+  const trips=new Set(vehicles.map(v=>v.trip));
+  const notices=f.alerts.records.filter(a=>(!route||!a.routes.length||a.routes.includes(route))&&(!a.periods.length||a.periods.some(p=>(p.start===null||p.start<=frame.at)&&(p.end===null||p.end>frame.at))));
+  const mods=f.modifications.records.filter(m=>!route||m.trips.some(t=>trips.has(t)));
+  const changes=[...notices.map(a=>[a.title??"Service alert",a.description]),...mods.map(m=>["Trip modification",`${m.trips.length} trips · ${m.changes.length} changes${m.dates?.length?` · ${m.dates.slice(0,8).join(", ")}`:""}`])];
+  $("changes").replaceChildren(...(changes.length?changes.map(([h,b])=>{const e=el("div","");e.className="change";e.append(el("strong",h));if(b)e.append(el("p",b));return e;}):[el("p","No changes in this view.")]));
+}
+function controls() {
+  const history=bounds.from!==null;
+  $("scrub").disabled=!history;
+  if(history){$("scrub").min=String(bounds.from);$("scrub").max=String(bounds.to);$("scrub").step="any";$("scrub").value=String(cursor);}
+  for(const button of document.querySelectorAll("[data-history]")) button.disabled=!history;
+  set($("mode"),demo?"DEMO · synthetic":live?"LIVE · latest reports":"REPLAY · archived reports");
+  set($("time"),fmt.format(cursor));
+  set($("play"),playing?"Pause":"Play");
+  $("live").disabled=demo;
+}
+async function frame(force=false) {
+  controls();
+  const t=live?null:Math.max(bounds.from??0,Math.floor(cursor/step)*step);
+  const key=day.format(t??Date.now());
+  activeRequest?.abort();
+  const request=new AbortController(); activeRequest=request;
+  try{
+    if (demo) return render(demoFrame(t??demoCoverage.to));
+    if (scheduleKey!==key) {
+      routeData=await api("/api/routes"+(t===null?"":`?at=${t}`),request.signal);
+      scheduleKey=key;
+    }
+    if(!force&&t!==null&&activeFrame?.at===t) return;
+    const data=await api("/api/frame"+(t===null?"":`?at=${t}`),request.signal);
+    if(activeRequest===request){if(live){cursor=data.at;controls();}render(data);}
+  }catch(e){if(!request.signal.aborted){markers.clearLayers();set($("count"),"Frame unavailable");list($("status"),["No verified data for this view."]);set($("changes"),"No data available.");vehicleDetails(null,null,cursor);}}
+}
+function seek(time) {
+  if(bounds.from===null||!Number.isFinite(time)) return;
+  live=false;cursor=Math.max(bounds.from,Math.min(bounds.to,time));void frame();
+}
+function stop(){playing=false;clearInterval(playbackTimer);controls();}
+$("route").addEventListener("change",()=>activeFrame&&render(activeFrame));
+$("scrub").addEventListener("input",()=>{stop();seek(Number($("scrub").value));});
+$("back").addEventListener("click",()=>{stop();seek(cursor-60_000);});
+$("forward").addEventListener("click",()=>{stop();seek(cursor+60_000);});
+$("jump").addEventListener("focus",()=>{if(!$("jump").value)$("jump").value=localISO(cursor);});
+$("jump-form").addEventListener("submit",(e)=>{e.preventDefault();stop();seek(new Date($("jump").value).getTime());});
+$("play").addEventListener("click",()=>{
+  if(playing){stop();return;} if(bounds.from===null)return;
+  if(cursor>=bounds.to) cursor=bounds.from;
+  live=false;playing=true;let last=performance.now();controls();
+  playbackTimer=setInterval(()=>{const now=performance.now();const old=cursor;const next=Math.min(bounds.to,cursor+(now-last)*Number($("speed").value));last=now;
+    if(Math.floor(old/step)!==Math.floor(next/step)||next===bounds.to)seek(next);else{cursor=next;controls();}
+    if(cursor>=bounds.to)stop();
+  },500);
+});
+$("live").addEventListener("click",()=>{stop();live=true;cursor=Date.now();void frame(true);});
+try { bounds=await api("/api/coverage"); }
+catch(e) { if(e.message==="503"){demo=true;live=false;bounds=demoCoverage;cursor=bounds.from;routeData=demoRoutes;} }
+await frame(true);
+setInterval(async()=>{if(!demo&&live&&document.visibilityState==="visible"){try{bounds=await api("/api/coverage");}catch{} await frame(true);}},15_000);
