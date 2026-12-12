@@ -2,6 +2,14 @@ import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
 
 const $ = (id) => document.getElementById(id);
 const map = L.map("map").setView([41.495,-81.680],12);
+const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxNativeZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+});
+const streetToggle = $("streets");
+const setStreets = () => streetToggle.checked ? streets.addTo(map) : streets.remove();
+streetToggle.addEventListener("change", setStreets);
+setStreets();
 const shapes = L.layerGroup().addTo(map), markers = L.layerGroup().addTo(map);
 const names = { vehicles:"Vehicle positions", trips:"Trip updates", modifications:"Trip modifications", alerts:"Service alerts" };
 const fmt = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
