@@ -1,6 +1,8 @@
 # Cleveland Transit Replay
 
-A Cloudflare Worker for watching Greater Cleveland RTA reports and replaying recorded snapshots on a map. The original Go collector is preserved on [`archive/go-collector`](https://github.com/tristanisham/rta-data-puller/tree/archive/go-collector).
+A Cloudflare Worker for watching Greater Cleveland RTA reports and replaying recorded snapshots on a map.
+
+The original Go source code is copyright © 2026 Tristan Isham. All rights reserved. It is located on [`archive/go-collector`](https://github.com/tristanisham/rta-data-puller/tree/archive/go-collector).
 
 ## Run the preview
 
@@ -22,4 +24,9 @@ The default app runs with both upstream ingest and public display of real record
 - Replay picks the latest observation at or before the chosen instant for each feed. It shows missing or stale feed states rather than showing later data or inventing motion. Marker timestamps are the source reports; the timeline uses collection time. A delay is unknown if there is no matching, sufficiently fresh prediction. Archived history starts when authorized collection begins or when compatible, licensed data is backfilled.
 - The visible source is Greater Cleveland Regional Transit Authority, with Swiftly and Vontas identified where applicable. The app is independent and not endorsed by GCRTA.
 
-Use [the launch checklist](docs/launch.md) before enabling actual collection or public replay. This branch is not a deployment. Existing repo licensing is unchanged; provider data has separate terms.
+## Deploy to Cloudflare
+
+1. Run `npm ci`, `npm test`, and `npm run build` with Node.js 24 or newer.
+2. In the Cloudflare account that owns `tristanisham.com`, create the `rta-replay-index` D1 database and the `rta-replay-private` R2 bucket. Keep the bucket private and apply `migrations/0001_archive.sql` to D1.
+3. Deploy the `rta-replay` Worker with the repository’s pinned Cloudflare CLI, bind both resources, and attach `rta.tristanisham.com` as its custom domain. Leave ingestion and real-data display disabled for the synthetic demo.
+4. Before adding feed secrets or enabling collection and public replay, complete [the launch checklist](docs/launch.md), including provider permissions, retention and the dated static schedule import.
