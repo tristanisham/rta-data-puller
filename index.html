@@ -10,30 +10,43 @@
 <script type="module" src="/web/app.js"></script>
 </head>
 <body>
-<header><div><span class="eyebrow">CLEVELAND • TRANSIT ARCHIVE</span><h1>Transit Replay</h1></div><strong id="mode" class="pill">Loading</strong></header>
-<main>
-  <section aria-label="Transit map" class="map-panel">
-    <div class="map-bar"><label>Route <select id="route"><option value="">All routes</option></select></label><output id="count">0 vehicles</output></div>
-    <div id="map" aria-label="Pan and zoom transit map"></div>
-    <div class="map-bar"><label><input type="checkbox" id="streets" checked> Show streets</label><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></div>
-    <div class="timeline" aria-label="Replay controls">
-      <label for="scrub">Timeline <output id="time"></output></label>
-      <input type="range" id="scrub" min="0" max="0" value="0" disabled>
-      <div class="controls">
-       <button id="back" data-history>−1 min</button><button id="play" data-history>Play</button><button id="forward" data-history>+1 min</button>
-       <label>Speed <select id="speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="60">60×</option></select></label>
-       <button id="live">Go live</button>
-      </div>
-      <form id="jump-form"><label>Jump to <input id="jump" type="datetime-local" step="1" required></label><button data-history>Go</button><small>Times shown in your device’s time zone.</small></form>
+<main class="workspace">
+  <div id="map" aria-label="Pan and zoom transit map"></div>
+  <header class="map-header">
+    <div class="brand"><span class="eyebrow">Cleveland Transit</span><h1>Replay</h1></div>
+    <form id="place-search" role="search">
+      <label class="sr-only" for="place">Find an address or stop</label>
+      <input id="place" type="search" placeholder="Address or stop" autocomplete="off" maxlength="160" required>
+      <button type="submit">Find</button>
+    </form>
+    <button id="locate" type="button">Use my location</button>
+    <strong id="mode" class="pill">Loading</strong>
+  </header>
+  <details id="routes-panel" class="side-panel" open>
+    <summary>Routes &amp; buses <output id="count">0 vehicles</output></summary>
+    <div class="panel-body">
+      <label class="route-picker">Route <select id="route"><option value="">All routes</option></select></label>
+      <section aria-labelledby="nearby-title"><h2 id="nearby-title">Nearby stops</h2><p id="nearby-status" role="status">Search, use your location, or pick a point on the map.</p><button id="pick-point" type="button" aria-pressed="false">Pick a point</button><ul id="nearby-results"></ul></section>
+      <section><h2>Vehicle details</h2><div id="vehicle">Select a vehicle marker or a vehicle from the list.</div></section>
+      <details><summary>Vehicles in view</summary><ul id="vehicle-list"></ul></details>
+      <details><summary>Service changes</summary><div id="changes">Loading</div></details>
+      <details><summary>Feed status</summary><ul id="status"></ul></details>
+      <details class="credits"><summary>Map &amp; sources</summary><label><input type="checkbox" id="streets" checked> Show streets</label>
+        <p><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></p>
+        <p>Transit: <a href="https://www.riderta.com/developers">Greater Cleveland Regional Transit Authority (GCRTA)</a>. Realtime feeds via Swiftly and Vontas; routes from GCRTA static GTFS when available. Independent, not endorsed by GCRTA.</p>
+      </details>
+    </div>
+  </details>
+  <section class="timeline" aria-label="Replay controls">
+    <label for="scrub">Timeline <output id="time"></output></label>
+    <input type="range" id="scrub" min="0" max="0" value="0" disabled>
+    <div class="controls">
+      <button id="back" data-history aria-label="Back one minute">−1 min</button><button id="play" data-history>Play</button><button id="forward" data-history aria-label="Forward one minute">+1 min</button>
+      <label>Speed <select id="speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="60">60×</option></select></label>
+      <button id="live">Go live</button>
+      <details id="jump-details"><summary>Jump to time</summary><form id="jump-form"><label class="sr-only" for="jump">Jump to time</label><input id="jump" type="datetime-local" step="1" required><button data-history>Go</button><small>Times use your device’s time zone.</small></form></details>
     </div>
   </section>
-  <aside>
-    <section><h2>Vehicle details</h2><div id="vehicle">Select a vehicle marker or a vehicle from the list.</div></section>
-    <section><h2>Service changes</h2><div id="changes">Loading</div></section>
-    <section><h2>Feed status</h2><ul id="status" aria-live="polite"></ul></section>
-    <details><summary>Vehicles in view</summary><ul id="vehicle-list"></ul></details>
-  </aside>
 </main>
-<footer>Transit data source: <a href="https://www.riderta.com/developers">Greater Cleveland Regional Transit Authority (GCRTA)</a>. Realtime feeds supplied via Swiftly and Vontas; routes from GCRTA static GTFS when available. Independent project, not affiliated with or endorsed by GCRTA. Not an official trip planner.</footer>
 </body>
 </html>

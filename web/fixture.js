@@ -5,7 +5,12 @@ const traces=[
   {route:"DEMO-1",label:"Market line (demo)",color:"#116a53",points:[[41.480,-81.713],[41.483,-81.702],[41.490,-81.696],[41.495,-81.692],[41.503,-81.690],[41.510,-81.684]]},
   {route:"DEMO-2",label:"East line (demo)",color:"#995531",points:[[41.495,-81.705],[41.497,-81.694],[41.499,-81.683],[41.502,-81.669],[41.503,-81.651],[41.506,-81.635]]}
 ];
-export const demoRoutes={routes:traces.map(x=>({id:x.route,label:x.label,color:x.color})),shapes:traces};
+export const demoRoutes={routes:traces.map(x=>({id:x.route,label:x.label,color:x.color})),shapes:traces,
+  stops:traces.flatMap(t=>t.points.filter((_,i)=>i%2===0).map(([lat,lon],i)=>({
+    name:`${t.label.split(" ")[0]} demo stop ${i+1}`,lat,lon,services:[[t.route,"Demo terminal","demo"]],
+  }))),
+  calendar:{demo:{start:"20261201",end:"20261201",days:"1111111"}},
+};
 export function demoFrame(at) {
   const elapsed = Math.max(0, Math.min(9,Math.floor((at-start)/60_000)));
   const records = traces.flatMap((t,n)=>[0,1,2].map((_,i)=>{
