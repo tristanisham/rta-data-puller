@@ -137,6 +137,12 @@ function seek(time) {
 function stop(){playing=false;clearInterval(playbackTimer);controls();}
 $("route").addEventListener("change",()=>activeFrame&&render(activeFrame));
 $("scrub").addEventListener("input",()=>{stop();seek(Number($("scrub").value));});
+$("scrub").addEventListener("keydown",(e)=>{
+  const target={Home:bounds.from,End:bounds.to,ArrowLeft:cursor-step,ArrowDown:cursor-step,ArrowRight:cursor+step,ArrowUp:cursor+step,PageDown:cursor-60_000,PageUp:cursor+60_000}[e.key];
+  if(target==null)return;
+  e.preventDefault();stop();seek(target);
+});
+
 $("back").addEventListener("click",()=>{stop();seek(cursor-60_000);});
 $("forward").addEventListener("click",()=>{stop();seek(cursor+60_000);});
 $("jump").addEventListener("focus",()=>{if(!$("jump").value)$("jump").value=localISO(cursor);});
