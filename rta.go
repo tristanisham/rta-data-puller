@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -16,20 +15,21 @@ import (
 	"time"
 
 	"charm.land/log/v2"
+	"github.com/MobilityData/gtfs-realtime-bindings/golang/gtfs"
+	"google.golang.org/protobuf/proto"
 )
 
 type compare struct {
 	a, b string
 }
 
-// downloadAndKeep continuously downloads the url and stores it in env('DOWNLOAD_FOLDER'). 
-// it deletes the newer file if it is byte-for-byte identical the the previously downloaded file.
+// downloadAndKeep continuously downloads the url and stores it in env('DOWNLOAD_FOLDER').
+// It deletes the newer file when the paired downloads have equal GTFS-Realtime content apart from the feed header timestamp.
 
 func downloadAndKeep(ctx context.Context, url string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	log.Infof("Starting %s", extractName(url))
 	tickCounter := 1
-
 
 	c := compare{}
 	compareChan := make(chan compare)
@@ -52,10 +52,9 @@ func downloadAndKeep(ctx context.Context, url string) error {
 		}
 	}
 
-
 	for {
 		select {
-			// I guess this just waits for the first 15s before cooking
+		// I guess this just waits for the first 15s before cooking
 		case <-time.Tick(time.Second * time.Duration(downloadTick)):
 			log.Debug("tick", "count", tickCounter)
 			if yay, err := download(ctx, url); err != nil {
@@ -88,7 +87,7 @@ func download(ctx context.Context, path string) (string, error) {
 	defer cancel(nil)
 
 	start := time.Now()
-	
+
 	pathName := extractName(path)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
@@ -149,7 +148,6 @@ func download(ctx context.Context, path string) (string, error) {
 	return outFile.Name(), nil
 }
 
-
 func extractName(path string) string {
 	u, err := url.Parse(path)
 	var pathName string
@@ -172,7 +170,6 @@ func extractName(path string) string {
 
 	return pathName
 }
-
 
 func compareDownloads(a, b string) (error, bool) {
 	aTime, err := downloadTimestamp(a)
@@ -198,13 +195,40 @@ func compareDownloads(a, b string) (error, bool) {
 	if err != nil {
 		return err, false
 	}
-	if !bytes.Equal(older, newer) {
+	same, err := sameFeedContent(older, newer)
+	if err != nil {
+		return err, false
+	}
+	if !same {
 		return nil, false
 	}
 	if err := os.Remove(b); err != nil {
 		return err, false
 	}
 	return nil, true
+}
+
+// sameFeedContent ignores only the feed generation timestamp.
+// Vehicle and trip report times, operational timestamps, and unknown fields remain comparable.
+func sameFeedContent(older, newer []byte) (bool, error) {
+	a, err := decodeComparableFeed(older)
+	if err != nil {
+		return false, fmt.Errorf("decode older GTFS-Realtime snapshot: %w", err)
+	}
+	b, err := decodeComparableFeed(newer)
+	if err != nil {
+		return false, fmt.Errorf("decode newer GTFS-Realtime snapshot: %w", err)
+	}
+	return proto.Equal(a, b), nil
+}
+
+func decodeComparableFeed(data []byte) (*gtfs.FeedMessage, error) {
+	feed := new(gtfs.FeedMessage)
+	if err := proto.Unmarshal(data, feed); err != nil {
+		return nil, err
+	}
+	feed.Header.Timestamp = nil
+	return feed, nil
 }
 
 func downloadTimestamp(path string) (time.Time, error) {
