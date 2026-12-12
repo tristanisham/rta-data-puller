@@ -16,6 +16,13 @@ const shapes = L.layerGroup().addTo(map), markers = L.layerGroup().addTo(map);
 const names = { vehicles:"Vehicle positions", trips:"Trip updates", modifications:"Trip modifications", alerts:"Service alerts" };
 const fmt = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
 const step = 15_000;
+const relayURL = (() => {
+  try {
+    const u=new URL(import.meta.env.VITE_RTA_LIVE_ENDPOINT);
+    return u.protocol==="https:" && u.hostname.endsWith(".workers.dev") && !u.username && !u.password &&
+      !u.port && u.pathname==="/api/live" && !u.search && !u.hash ? u.href : null;
+  } catch { return null; }
+})();
 let demo = false, live = true, playing = false, bounds = {from:null,to:null}, cursor = Date.now(), chosen = null;
 let point, picking=false, nearbyKey="", places;
 const nearbyGroup=L.layerGroup().addTo(map);
@@ -199,7 +206,7 @@ function controls() {
   set($("mode"),demo?"DEMO · synthetic":live?"LIVE · latest reports":"REPLAY · archived reports");
   set($("time"),fmt.format(cursor));
   set($("play"),playing?"Pause":"Play");
-  $("live").disabled=demo;
+  $("live").disabled=demo||Boolean(relayURL);
 }
 async function frame(force=false) {
   controls();
@@ -245,7 +252,31 @@ $("play").addEventListener("click",()=>{
   },500);
 });
 $("live").addEventListener("click",()=>{stop();live=true;cursor=Date.now();void frame(true);});
+if(relayURL) {
+  document.body.classList.add("live-only");
+  $("live-credit").hidden=false;
+  let busy=false;
+  const refresh=async()=>{
+    if(busy||document.visibilityState!=="visible") return;
+    busy=true;
+    try {
+      const data=await api(relayURL,AbortSignal.timeout(10_000));
+      cursor=data.at;controls();render(data);
+      if(!data.feeds.vehicles.records.length) set($("mode"),"LIVE · no fresh positions");
+    }catch{
+      markers.clearLayers(); set($("count"),"Live feed unavailable"); set($("mode"),"LIVE · unavailable");
+      list($("status"),["Waiting for the next live update."]); set($("changes"),"No live changes available.");
+      vehicleDetails(null,null,cursor);
+    }finally{busy=false;}
+  };
+  controls();
+  void refresh();
+  document.addEventListener("visibilitychange",refresh);
+  setInterval(refresh,step);
+} else {
 try { bounds=await api("/api/coverage"); }
 catch(e) { if(e.message==="503"){demo=true;live=false;bounds=demoCoverage;cursor=bounds.from;routeData=demoRoutes;} }
 await frame(true);
 setInterval(async()=>{if(!demo&&live&&document.visibilityState==="visible"){try{bounds=await api("/api/coverage");}catch{} await frame(true);}},15_000);
+
+}
