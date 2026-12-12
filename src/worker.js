@@ -1,3 +1,4 @@
+import { Hono } from "hono";
 import { boundedBody, decode, FEEDS, retryAt, sourceURL } from "./feeds.js";
 
 const objectJSON = async (bucket, key) => (await bucket.get(key))?.json();
@@ -101,32 +102,40 @@ async function snapshot(env, at, now, route) {
   }
   return { at, feeds: result };
 }
-export async function handle(request, env, now = Date.now()) {
-  const url = new URL(request.url);
-  if (!url.pathname.startsWith("/api/")) return env.ASSETS?.fetch(request) ?? new Response("Not found", { status:404 });
-  if (request.method !== "GET") return json({error:"method_not_allowed"}, 405);
-  if (!dataGate(env)) return json({ error:"live_data_disabled" }, 503);
-  // Round current view to shared 15-second buckets; browsers never trigger upstream collection.
-  const hasAt = url.searchParams.has("at");
-  const at = hasAt ? Number(url.searchParams.get("at")) : Math.floor(now/15_000)*15_000;
-  const route = url.searchParams.get("route");
+const api = new Hono();
+api.use("*", async (c, next) => {
+  const { env, now } = c.env;
+  if (!dataGate(env)) return json({ error:"live_data_disabled" },503);
+  // Round current views to shared 15-second buckets; reads never pull upstream.
+  const params = new URL(c.req.url).searchParams;
+  const hasAt = params.has("at");
+  const at = hasAt ? Number(params.get("at")) : Math.floor(now/15_000)*15_000;
+  const route = params.get("route");
   if (!Number.isSafeInteger(at) || at <= 0 || at > now || (route !== null && !/^[A-Za-z0-9_.:-]{1,64}$/.test(route))) return json({error:"bad_query"},400);
   if (hasAt && at < retentionCutoff(env, now)) return json({error:"outside_retention"},404);
-  try {
-    if (url.pathname === "/api/coverage") return json(await coverage(env,now),200,"public, max-age=15");
-    if (url.pathname === "/api/frame") return json(await snapshot(env,at,now,route),200,"public, max-age=15");
-    if (url.pathname === "/api/routes") {
-      const date = serviceDay(at);
-      const schedule = await env.DB.prepare("SELECT object_key FROM schedules WHERE service_from<=? AND service_through>=? ORDER BY service_from DESC LIMIT 1").bind(date,date).first();
-      return json(schedule && await objectJSON(env.ARCHIVE,schedule.object_key) || { routes:[], shapes:[] },200,"public, max-age=60");
-    }
-    return json({error:"not_found"},404);
-  } catch {
-    return json({error:"archive_temporarily_unavailable"},503);
-  }
+  c.set("at",at);
+  c.set("route",route);
+  await next();
+});
+api.get("/api/coverage", async (c) => json(await coverage(c.env.env,c.env.now),200,"public, max-age=15"));
+api.get("/api/frame", async (c) => json(await snapshot(c.env.env,c.get("at"),c.env.now,c.get("route")),200,"public, max-age=15"));
+api.get("/api/routes", async (c) => {
+  const env = c.env.env;
+  const date = serviceDay(c.get("at"));
+  const schedule = await env.DB.prepare("SELECT object_key FROM schedules WHERE service_from<=? AND service_through>=? ORDER BY service_from DESC LIMIT 1").bind(date,date).first();
+  return json(schedule && await objectJSON(env.ARCHIVE,schedule.object_key) || { routes:[], shapes:[] },200,"public, max-age=60");
+});
+api.notFound(() => json({error:"not_found"},404));
+api.onError(() => json({error:"archive_temporarily_unavailable"},503));
+
+export async function handle(request, env, now = Date.now(), ctx) {
+  if (!new URL(request.url).pathname.startsWith("/api/")) return env.ASSETS?.fetch(request) ?? new Response("Not found", { status:404 });
+  // Hono maps HEAD to GET by default; keep feed routes GET-only.
+  if (request.method !== "GET") return json({error:"method_not_allowed"},405);
+  return api.fetch(request, { env, now }, ctx);
 }
 
 export default {
-  fetch: (request, env) => handle(request, env),
+  fetch: (request, env, ctx) => handle(request, env, Date.now(), ctx),
   async scheduled(event, env) { await collect(env, event.scheduledTime); },
 };
