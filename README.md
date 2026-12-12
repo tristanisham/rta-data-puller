@@ -1,6 +1,6 @@
 # Cleveland Transit Replay
 
-A Cloudflare Worker for watching Greater Cleveland RTA reports and replaying recorded snapshots on a map.
+A Cloudflare Worker with a Hono API for watching Greater Cleveland RTA reports and replaying recorded snapshots on a map.
 
 The original Go source code is copyright © 2026 Tristan Isham. All rights reserved. It is located on [`archive/go-collector`](https://github.com/tristanisham/rta-data-puller/tree/archive/go-collector).
 
@@ -18,6 +18,8 @@ npm run dev
 The default app runs with both upstream ingest and public display of real records disabled. The clearly labeled synthetic demo supports route selection, clickable vehicles, a timeline scrubber, jump-to-time, playback at different speeds, and service changes. It makes no transit feed requests. Street tiles are requested from OpenStreetMap on demand; use **Show streets** to turn them off. The street layer shows the current map, not historically dated streets. The route map uses versioned GCRTA shapes when loaded; it does not compute passenger itineraries.
 
 ## How it works
+
+Hono handles the read-only JSON routes. A separate scheduled Worker handler collects feeds; the map is a Vite-built Leaflet frontend.
 
 - One scheduled Worker collects vehicle positions, trip updates, trip modifications and service alerts at individually configured, approved intervals. It uses fixed HTTPS endpoint allowlists, a descriptive User-Agent, a bounded response, a per-feed collection claim, and `Retry-After`/backoff. Visitors never create upstream requests. The current scheduler is minute-granularity.
 - D1 indexes every successful observation by feed and collection time, with the separate upstream header time. Private R2 keeps the exact protobuf bytes for every distinct response within a UTC day, with identical byte snapshots sharing an object. Realtime projections and static route schedules also live in R2. Neither original protobuf downloads nor proxying to providers are public features.
