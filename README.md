@@ -15,7 +15,7 @@ npm run build
 npm run dev
 ```
 
-The default app runs with both upstream ingest and public display of real records disabled. The clearly labeled synthetic demo supports route selection, clickable vehicles, a timeline scrubber, jump-to-time, playback at different speeds, and service changes. It makes no transit feed or basemap requests. The route map uses versioned GCRTA shapes when loaded; it does not compute passenger itineraries.
+The default app runs with both upstream ingest and public display of real records disabled. The clearly labeled synthetic demo supports route selection, clickable vehicles, a timeline scrubber, jump-to-time, playback at different speeds, and service changes. It makes no transit feed requests. Street tiles are requested from OpenStreetMap on demand; use **Show streets** to turn them off. The street layer shows the current map, not historically dated streets. The route map uses versioned GCRTA shapes when loaded; it does not compute passenger itineraries.
 
 ## How it works
 
@@ -28,5 +28,6 @@ The default app runs with both upstream ingest and public display of real record
 
 1. Run `npm ci`, `npm test`, and `npm run build` with Node.js 24 or newer.
 2. In the Cloudflare account that owns `tristanisham.com`, create the `rta-replay-index` D1 database and the `rta-replay-private` R2 bucket. Keep the bucket private and apply `migrations/0001_archive.sql` to D1.
-3. Deploy the `rta-replay` Worker with the repository’s pinned Cloudflare CLI, bind both resources, and attach `rta.tristanisham.com` as its custom domain. Leave ingestion and real-data display disabled for the synthetic demo.
-4. Before adding feed secrets or enabling collection and public replay, complete [the launch checklist](docs/launch.md), including provider permissions, retention and the dated static schedule import.
+3. Deploy the `rta-replay` Worker with `npx --no-install cf deploy` after `npm run assets` (use the repository’s pinned CLI), bind both resources, and attach `rta.tristanisham.com` as its custom domain. Leave ingestion and real-data display disabled for the synthetic demo.
+4. The street layer credits OpenStreetMap contributors and loads only visible tiles from the browser, using normal browser caching and referrers. Review the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/); switch to a suitable tile host before sustained high traffic. Street tiles do not contain the bus data.
+5. Before adding feed secrets or enabling collection and public replay, complete [the launch checklist](docs/launch.md), including provider permissions, retention and the dated static schedule import.
