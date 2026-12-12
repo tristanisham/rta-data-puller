@@ -31,7 +31,11 @@ test("start disabled; wrong method and raw archive blocked",async()=>{
   assert.deepEqual(await collect({...env,INGEST_ENABLED:"false"},ts,()=>assert.fail("upstream called")),[]);
   assert.equal((await handle(get("/api/frame"),{...env,PUBLIC_DATA_ENABLED:"false"},ts)).status,503);
   assert.equal((await handle(new Request("https://rta.example/api/frame",{method:"POST"}),env,ts)).status,405);
+  assert.equal((await handle(new Request("https://rta.example/api/frame",{method:"HEAD"}),env,ts)).status,405);
   assert.equal((await handle(get("/api/raw"),env,ts)).status,404);
+  assert.equal((await handle(get("/api/frame"),{...env,DB:null},ts)).status,503);
+  const page = await handle(get("/"),{...env,ASSETS:{fetch: () => new Response("map assets")}},ts);
+  assert.equal(await page.text(),"map assets");
   assert.equal((await handle(get("/api/frame?at="+(ts+1)),env,ts)).status,400);
 });
 test("decodes meaningful timestamps and zero delays",()=>{
