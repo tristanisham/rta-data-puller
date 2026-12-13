@@ -3,7 +3,9 @@ import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
 
 const $ = (id) => document.getElementById(id);
 const map = L.map("map", { zoomControl:false }).setView([41.495,-81.680],12);
-L.control.zoom({position:"topright"}).addTo(map);
+// Leaflet supplies the controls\' accessible names and keyboard behavior.
+const zoomIcon = (name) => `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#${name}"></use></svg>`;
+L.control.zoom({position:"topright",zoomInText:zoomIcon("plus"),zoomOutText:zoomIcon("minus")}).addTo(map);
 const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxNativeZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
@@ -161,7 +163,8 @@ function togglePick(force) {
     set($("nearby-status"),"Tap the map to find nearby stops. Press Escape to cancel.");
     if(matchMedia("(max-width:720px)").matches) $("routes-panel").open=false;
     $("map").focus();
-  } else if(!point) set($("nearby-status"),"Search, use your location, or pick a point on the map.");
+  } else if(point) showNearby(true);
+  else set($("nearby-status"),"Search, use your location, or pick a point on the map.");
 }
 $("pick-point").addEventListener("click",()=>togglePick());
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&picking) {togglePick(false);$("routes-panel").open=true;$("pick-point").focus();}});
@@ -205,7 +208,10 @@ function controls() {
   for(const button of document.querySelectorAll("[data-history]")) button.disabled=!history;
   set($("mode"),demo?"DEMO · synthetic":live?"LIVE · latest reports":"REPLAY · archived reports");
   set($("time"),fmt.format(cursor));
-  set($("play"),playing?"Pause":"Play");
+  const playButton=$("play"),playLabel=playing?"Pause":"Play";
+  playButton.dataset.playing=String(playing);
+  playButton.setAttribute("aria-label",playLabel);
+  playButton.title=playLabel;
   $("live").disabled=demo||Boolean(relayURL);
 }
 async function frame(force=false) {
