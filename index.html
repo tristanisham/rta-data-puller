@@ -13,6 +13,7 @@
 <body>
 <main class="workspace">
   <div id="map" aria-label="Pan and zoom transit map"></div>
+  <template id="bus-symbol"><svg aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#bus"></use></svg></template>
   <header class="map-header">
     <div class="brand"><span class="eyebrow" id="network-name">Cleveland Transit</span><h1>Replay</h1><a id="view-switch" class="view-switch" href="?mode=replay" hidden>Replay history</a></div>
     <label id="network-picker" class="route-picker" hidden>Transit system
@@ -29,9 +30,11 @@
     <small id="live-credit" hidden>Data: <a href="https://www.riderta.com/developers">GCRTA</a> via Swiftly</small>
     <div class="header-actions">
       <strong id="mode" class="pill" role="status"><span id="mode-label">Loading</span></strong>
-      <select id="theme" aria-label="Appearance" title="Appearance">
-        <option value="dark" selected>Dark</option><option value="light">Light</option><option value="hybrid">Hybrid</option>
-      </select>
+      <div id="theme" class="theme-picker" role="group" aria-label="Appearance">
+        <button class="icon-button" type="button" data-appearance="dark" aria-label="Dark mode" aria-pressed="true" title="Dark mode"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#moon"></use></svg></button>
+        <button class="icon-button" type="button" data-appearance="light" aria-label="Light mode" aria-pressed="false" title="Light mode"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#sun"></use></svg></button>
+        <button class="icon-button" type="button" data-appearance="hybrid" aria-label="Hybrid mode" aria-pressed="false" title="Hybrid mode"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#sun-moon"></use></svg></button>
+      </div>
     </div>
   </header>
   <details id="routes-panel" class="side-panel" open>
