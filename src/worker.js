@@ -6,11 +6,14 @@ const noStore = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosnif
 const json = (data, status = 200, cache = "no-store") => Response.json(data, { status, headers: { ...noStore, "Cache-Control": cache } });
 const hour = 3_600_000;
 const serviceDay = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year:"numeric", month:"2-digit", day:"2-digit" }).format(ms);
-export async function collect(env, scheduledAt, upstream = (url,options)=>globalThis.fetch(url.href,options), clock = Date.now) {
+export async function collect(env, triggerTime, upstream = (url,options)=>globalThis.fetch(url.href,options), clock = Date.now) {
   if (env.INGEST_ENABLED !== "true" || env.ROLLING_ARCHIVE !== "true" ||
       !env.DB || !env.ARCHIVE || !byteLimit(env)) return [];
   const now=clock();
-  if(!Number.isSafeInteger(scheduledAt)||scheduledAt%60_000!==0||Math.abs(now-scheduledAt)>5*60_000) return [];
+  if(!Number.isSafeInteger(triggerTime)||Math.abs(now-triggerTime)>5*60_000) return [];
+  // Cloudflare can schedule at a nonzero second. Key claims and archives by
+  // the scheduled minute, not the invocation time or the offset within it.
+  const scheduledAt=Math.floor(triggerTime/60_000)*60_000;
   // Fail closed on missing migration, failed pruning or an unhealthy quota ledger.
   await pruneRolling(env,now);
   const budget=await env.DB.prepare("SELECT bytes FROM archive_budget WHERE id=1").first();

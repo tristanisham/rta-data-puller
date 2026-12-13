@@ -53,29 +53,65 @@ test("decodes meaningful timestamps and zero delays",()=>{
 });
 test("scheduled collection, D1 history, exact bytes, live and historical views",async()=>{
   let calls=0;
-  const results=await Promise.all([collect(env,ts,(u)=>{calls++;return mock(u);},()=>ts+1000),collect(env,ts,(u)=>{calls++;return mock(u);},()=>ts+1000)]);
+  const results=await Promise.all([collect(env,ts+7000,(u)=>{calls++;return mock(u);},()=>ts+9000),collect(env,ts+8000,(u)=>{calls++;return mock(u);},()=>ts+9000)]);
   assert.equal(calls,4);
   assert.equal(results.flat().filter(x=>x.state==="stored").length,4);
   const all=(await DB.prepare("SELECT * FROM observations").all()).results;
   assert.equal(all.length,4);
+  assert.ok(all.every(row=>row.scheduled_at===ts));
   const obj=await ARCHIVE.get(all.find(x=>x.feed==="vehicles").raw_key);
   assert.deepEqual(new Uint8Array(await new Response(obj.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()),new Uint8Array(raw("vehicles")));
-  const b=await (await handle(get("/api/coverage"),env,ts+6000)).json();
-  assert.deepEqual(b,{from:ts+1000,to:ts+1000});
-  const future=await (await handle(get("/api/frame?at="+ts),env,ts+6000)).json();
+  const b=await (await handle(get("/api/coverage"),env,ts+12_000)).json();
+  assert.deepEqual(b,{from:ts+9000,to:ts+9000});
+  const future=await (await handle(get("/api/frame?at="+ts),env,ts+12_000)).json();
   assert.equal(future.feeds.vehicles.state,"missing");
-  const f=await (await handle(get(`/api/frame?at=${ts+2000}&route=route-1`),env,ts+6000)).json();
+  const f=await (await handle(get(`/api/frame?at=${ts+10_000}&route=route-1`),env,ts+12_000)).json();
   assert.equal(f.feeds.vehicles.records[0].id,"bus-1");
   assert.equal(f.feeds.trips.records[0].delay,90);
   assert.equal(f.feeds.alerts.records[0].title,"Detour");
   assert.equal(f.feeds.modifications.records[0].changes[0].delay,120);
   assert.doesNotMatch(JSON.stringify(f),/raw_key|api\.goswift|display_key/);
-  const r=await (await handle(get(`/api/frame?at=${ts+100_000}`),env,ts+101_000)).json();
+  const r=await (await handle(get(`/api/frame?at=${ts+120_000}`),env,ts+121_000)).json();
   assert.equal(r.feeds.vehicles.state,"stale");assert.deepEqual(r.feeds.vehicles.records,[]);
   const live=await mf.dispatchFetch("https://rta.example/api/frame");
   assert.equal(live.status,200);
   await DB.prepare("DELETE FROM archive_read_budget").run();
 });
+test("rejects invalid and stale or far-future trigger timestamps before claiming a slot",async()=>{
+  for(const triggerTime of [NaN, ts+0.5, ts-300_001, ts+300_001]){
+    const result=await collect({...config,DB:{prepare(){assert.fail("database touched");}},ARCHIVE:{}},triggerTime,
+      ()=>assert.fail("upstream called"),()=>ts);
+    assert.deepEqual(result,[]);
+  }
+});
+
+test("Worker scheduled entry point stores jittered invocations once",async()=>{
+  const fixtures=Object.fromEntries(Object.entries(urls).map(([feed,url])=>[url,Array.from(raw(feed))]));
+  const fixtureBundle=await build({
+    entryPoints:["src/worker.js"],bundle:true,write:false,format:"esm",target:"es2022",
+    define:{"globalThis.fetch":"fixtureFetch"},
+    banner:{js:`const fixtures=${JSON.stringify(fixtures)};
+      function fixtureFetch(url){
+        if(!Object.hasOwn(fixtures,url)) throw new Error("Unexpected test source");
+        return new Response(Uint8Array.from(fixtures[url]));
+      }`},
+  });
+  const fresh=new Miniflare(convertV4MiniflareOptions({workers:[{
+    name:"cron",modules:[{type:"ESModule",path:"worker.js",contents:fixtureBundle.outputFiles[0].text}],
+    compatibilityDate:"2026-12-12",d1Databases:["DB"],r2Buckets:["ARCHIVE"],bindings:config,
+  }]}));
+  try {
+    const database=await fresh.getD1Database("DB","cron");
+    await database.batch(schema.map(sql=>database.prepare(sql)));
+    const worker=await fresh.getWorker("cron");
+    const slot=(Math.floor(Date.now()/60_000)-1)*60_000;
+    await worker.scheduled({scheduledTime:slot+7000,cron:"* * * * *"});
+    await worker.scheduled({scheduledTime:slot+8000,cron:"* * * * *"});
+    const {results}=await database.prepare("SELECT feed, scheduled_at FROM observations ORDER BY feed").all();
+    assert.deepEqual(results,Object.keys(FEEDS).sort().map(feed=>({feed,scheduled_at:slot})));
+  } finally { await fresh.dispose(); }
+});
+
 test("429 honors backoff and no immediate retry",async()=>{
   const later=ts+180_000;
   let calls=0;
