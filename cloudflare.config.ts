@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => ({
     compatibilityDate: "2026-12-12",
     env: {
       DB: bindings.d1({ name: "rta-replay-index" }),
-      ARCHIVE: bindings.r2({ name: "rta-replay-private" }),
+      ...(mode === "approved-ingest" ? { ARCHIVE: bindings.r2({ name: "rta-replay-private" }) } : {}),
       INGEST_ENABLED: bindings.text("false"),
       PUBLIC_DATA_ENABLED: bindings.text("false"),
     },
