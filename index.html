@@ -24,19 +24,23 @@
       <button id="locate" class="icon-button" type="button" aria-label="Use my location" title="Use my location"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#map-pin"></use></svg></button>
     </div>
     <small id="live-credit" hidden>Data: <a href="https://www.riderta.com/developers">GCRTA</a> via Swiftly</small>
-    <strong id="mode" class="pill">Loading</strong>
+    <div class="header-actions">
+      <strong id="mode" class="pill" role="status"><span id="mode-label">Loading</span></strong>
+      <select id="theme" aria-label="Appearance" title="Appearance">
+        <option value="dark" selected>Dark</option><option value="light">Light</option><option value="hybrid">Hybrid</option>
+      </select>
+    </div>
   </header>
   <details id="routes-panel" class="side-panel" open>
     <summary>Routes &amp; buses <output id="count">0 vehicles</output></summary>
     <div class="panel-body">
-      <label class="route-picker">Route <select id="route"><option value="">All routes</option></select></label>
+      <label class="route-picker">Route <span id="route-swatch" class="route-swatch" aria-hidden="true" hidden></span> <select id="route"><option value="">All routes</option></select></label>
       <section aria-labelledby="nearby-title"><h2 id="nearby-title">Nearby stops</h2><p id="nearby-status" role="status">Search, use your location, or pick a point on the map.</p><button id="pick-point" class="icon-label" type="button" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#crosshair"></use></svg>Pick a point</button><ul id="nearby-results"></ul></section>
       <section><h2>Vehicle details</h2><div id="vehicle">Select a vehicle marker or a vehicle from the list.</div></section>
       <details><summary>Vehicles in view</summary><ul id="vehicle-list"></ul></details>
       <details><summary>Service changes</summary><div id="changes">Loading</div></details>
       <details><summary>Feed status</summary><ul id="status"></ul></details>
       <details class="credits"><summary>Map &amp; sources</summary><label><input type="checkbox" id="streets" checked> Show streets</label>
-        <label class="theme-picker" for="theme">Appearance <select id="theme"><option value="dark" selected>Dark</option><option value="light">Light</option></select></label>
         <p><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></p>
         <p>Transit: <a href="https://www.riderta.com/developers">Greater Cleveland Regional Transit Authority (GCRTA)</a>. Realtime feeds via Swiftly and Vontas; routes from GCRTA static GTFS when available. Independent, not endorsed by GCRTA.</p>
       </details>
