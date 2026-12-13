@@ -1,4 +1,5 @@
 import { findPlaces, nearbyStops, validPoint, clevelandDay } from "./nearby.js";
+import { routeColor } from "./route-color.js";
 import { currentSchedule } from "./live-schedule.js";
 import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
 
@@ -6,14 +7,20 @@ const $ = (id) => document.getElementById(id);
 const appearance=$("theme");
 const themeKey="rta-map-theme";
 try {
-  if(localStorage.getItem(themeKey)==="light") appearance.value="light";
+  const saved=localStorage.getItem(themeKey);
+  if(saved==="light"||saved==="hybrid") appearance.value=saved;
 } catch { /* no storage permission: dark stays the default */ }
 document.documentElement.dataset.theme=appearance.value;
 appearance.addEventListener("change",()=>{
-  const value=appearance.value==="light"?"light":"dark";
+  const value=["light","hybrid"].includes(appearance.value)?appearance.value:"dark";
   document.documentElement.dataset.theme=value;
   try { localStorage.setItem(themeKey,value); } catch {}
 });
+
+const header=document.querySelector(".map-header");
+if("ResizeObserver" in window) new ResizeObserver(()=>{
+  document.documentElement.style.setProperty("--map-header-end",`${header.offsetTop+header.offsetHeight}px`);
+}).observe(header);
 
 const map = L.map("map", { zoomControl:false }).setView([41.495,-81.680],12);
 // Leaflet supplies the controls' accessible names and keyboard behavior.
@@ -54,6 +61,11 @@ const emptySchedule = {routes:[],shapes:[]};
 let activeFrame, routeData = emptySchedule, scheduleKey, activeRequest, playbackTimer;
 let drawnLiveSchedule, drawnLiveRoute;
 const set = (node,text) => { node.textContent = text; };
+function setMode(label,healthy=false) {
+  const status=$("mode"), copy=$("mode-label");
+  status.dataset.healthy=String(healthy);
+  if(copy.textContent!==label) set(copy,label);
+}
 const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
 const routeName = (id) => routeData.routes.find((r)=>r.id===id)?.label ?? id ?? "Route unavailable";
 const localISO = (date) => new Date(date - new Date(date).getTimezoneOffset()*60_000).toISOString().slice(0,19);
@@ -84,6 +96,9 @@ function polyline(text) {
   return pts;
 }
 function renderShapes(route) {
+  const swatch=$("route-swatch");
+  swatch.hidden=!route;
+  swatch.style.setProperty("--route-ink",routeColor(route));
   if(relayURL) {
     if(drawnLiveSchedule===routeData&&drawnLiveRoute===route) return;
     drawnLiveSchedule=routeData;drawnLiveRoute=route;
@@ -92,7 +107,7 @@ function renderShapes(route) {
   if(relayURL&&!route) return;
   for(const s of routeData.shapes) {
     if (route && route!==s.route) continue;
-    L.polyline(s.points,{color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:"#14604f",weight:route?5:3,opacity:.6,interactive:false}).addTo(shapes);
+    L.polyline(s.points,{color:routeColor(s.route),weight:route?5:3,opacity:.6,interactive:false}).addTo(shapes);
   }
 }
 function list(node, texts) {node.replaceChildren(...texts.map(t=>el("li",t)));}
@@ -110,6 +125,10 @@ function render(frame) {
   activeFrame=frame;
   showNearby();
   const route=$("route").value, f=frame.feeds, vehicles=f.vehicles.records.filter((v)=>!route||v.route===route);
+  if(!demo&&live) {
+    const available=f.vehicles.state==="available"&&f.vehicles.records.length>0;
+    setMode(available?"LIVE · latest reports":f.vehicles.records.length?"LIVE · freshness unverified":"LIVE · no fresh positions",available);
+  }
   updateOptions([...f.vehicles.records,...f.trips.records].map(v=>v.route));
   renderShapes(route);
   const visibleTrips = new Set(vehicles.map(v=>v.trip));
@@ -138,8 +157,15 @@ function render(frame) {
     const t=tripFor(v), d=t?.delay;
     const click=()=>{chosen=v.id;render(activeFrame);};
     const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({className:`vehicle-dot ${d==null?"unknown":d>=60?"late":""} ${chosen===v.id?"selected":""}`,iconSize:[15,15]}),title:`${v.label??v.id} · ${routeName(v.route)}`}).addTo(markers).on("click",click);
-    marker.getElement()?.setAttribute("aria-label", `${v.label??v.id}, ${routeName(v.route)}`);
-    const button=el("button",`${v.label??v.id} · ${routeName(v.route)}`); button.dataset.vehicle=v.id; button.addEventListener("click",click);
+    const color=routeColor(v.route);
+    const markerNode=marker.getElement();
+    markerNode?.style.setProperty("--route-ink",color);
+    markerNode?.setAttribute("aria-label", `${v.label??v.id}, ${routeName(v.route)}, ${delayText(d)}`);
+    const button=el("button",`${v.label??v.id} · ${routeName(v.route)}`);
+    const chip=el("span","");
+    chip.className="route-swatch";chip.setAttribute("aria-hidden","true");chip.style.setProperty("--route-ink",color);
+    button.prepend(chip);button.classList.add("vehicle-button");
+    button.title=delayText(d);button.dataset.vehicle=v.id;button.addEventListener("click",click);
     const item=el("li",""); item.append(button); return item;
   });
   $("vehicle-list").replaceChildren(...buttons);
@@ -235,7 +261,9 @@ function controls() {
   $("scrub").disabled=!history;
   if(history){$("scrub").min=String(bounds.from);$("scrub").max=String(bounds.to);$("scrub").step="any";$("scrub").value=String(cursor);}
   for(const button of document.querySelectorAll("[data-history]")) button.disabled=!history;
-  set($("mode"),demo?"DEMO · synthetic":live?"LIVE · latest reports":"REPLAY · archived reports");
+  if(demo) setMode("DEMO · synthetic");
+  else if(!live) setMode("REPLAY · archived reports");
+  else if(!activeFrame) setMode("Connecting…");
   set($("time"),fmt.format(cursor));
   const playButton=$("play"),playLabel=playing?"Pause":"Play";
   playButton.dataset.playing=String(playing);
@@ -258,7 +286,7 @@ async function frame(force=false) {
     if(!force&&t!==null&&activeFrame?.at===t) return;
     const data=await api("/api/frame"+(t===null?"":`?at=${t}`),request.signal);
     if(activeRequest===request){if(live){cursor=data.at;controls();}render(data);}
-  }catch(e){if(!request.signal.aborted){markers.clearLayers();set($("count"),"Frame unavailable");list($("status"),["No verified data for this view."]);set($("changes"),"No data available.");vehicleDetails(null,null,cursor);}}
+  }catch(e){if(!request.signal.aborted){if(live) setMode("LIVE · unavailable");markers.clearLayers();set($("count"),"Frame unavailable");list($("status"),["No verified data for this view."]);set($("changes"),"No data available.");vehicleDetails(null,null,cursor);}}
 }
 function seek(time) {
   if(bounds.from===null||!Number.isFinite(time)) return;
@@ -310,10 +338,9 @@ if(relayURL) {
     try {
       const data=await api(relayURL,AbortSignal.timeout(10_000));
       cursor=data.at;applySchedule(cursor);controls();render(data);
-      if(!data.feeds.vehicles.records.length) set($("mode"),"LIVE · no fresh positions");
     }catch{
       activeFrame=undefined;
-      markers.clearLayers(); $("vehicle-list").replaceChildren(); set($("count"),"Live feed unavailable"); set($("mode"),"LIVE · unavailable");
+      markers.clearLayers(); $("vehicle-list").replaceChildren(); set($("count"),"Live feed unavailable"); setMode("LIVE · unavailable");
       list($("status"),["Waiting for the next live update."]); set($("changes"),"No live changes available.");
       vehicleDetails(null,null,cursor);
     }finally{busy=false;}
@@ -331,7 +358,7 @@ if(relayURL) {
     await frame(true);
   } catch {
     controls();
-    set($("mode"),"REPLAY · unavailable");
+    setMode("REPLAY · unavailable");
     set($("count"),"No saved trips yet");
   }
 } else {
