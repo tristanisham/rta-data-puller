@@ -24,7 +24,8 @@ body { margin:0; }
 h1 { margin:0; font-size:1.45rem; line-height:1; letter-spacing:-.04em; }
 h2 { margin:0 0 .35rem; font-size:1rem; }
 .pill { background:var(--mint); color:var(--brand); border-radius:2rem; padding:.35rem .65rem; font-size:.72rem; white-space:nowrap; }
-#place-search { display:flex; gap:.35rem; flex:1; min-width:0; max-width:34rem; }
+.map-search { display:flex; align-items:center; gap:.4rem; flex:1; min-width:0; max-width:38rem; }
+#place-search { display:flex; gap:.35rem; flex:1; min-width:0; }
 #place { width:100%; min-width:0; }
 .side-panel { inset:5.8rem auto auto var(--edge); width:min(22rem,calc(100% - 2 * var(--edge))); border-radius:1.15rem; }
 .side-panel > summary { padding:.72rem .9rem; font-weight:780; }
@@ -65,9 +66,8 @@ li { margin:.24rem 0; }
   .map-header { display:grid; grid-template-columns:minmax(0,1fr) auto; }
   .brand { grid-column:1; grid-row:1; }
   .pill { grid-column:2; grid-row:1; }
-  #place-search { grid-column:1; grid-row:2; max-width:none; }
-  #locate { grid-column:2; grid-row:2; font-size:.8rem; }
-  .leaflet-top.leaflet-right { top:6rem; }
+  .map-search { grid-column:1 / -1; grid-row:2; max-width:none; }
+  .leaflet-top.leaflet-right { top:7.2rem; }
   .side-panel { inset:auto var(--edge) 9.7rem; width:auto; }
   .panel-body { max-height:min(34dvh,16rem); }
   .timeline { font-size:.88rem; }
@@ -78,6 +78,13 @@ li { margin:.24rem 0; }
 #live-credit:not([hidden]) { white-space:nowrap; font-size:.72rem; }
 @media(max-width:720px) {
   .live-only .side-panel { bottom:2rem; }
-  .live-only .leaflet-top.leaflet-right { top:7.6rem; }
+  .live-only .leaflet-top.leaflet-right { top:9rem; }
   #live-credit:not([hidden]) { grid-column:1 / -1; grid-row:3; }
 }
+
+/* Use one locally served Lucide sprite and keep the compact controls tappable. */
+.ui-icon { display:block; flex:none; width:1.2rem; height:1.2rem; pointer-events:none; }
+.icon-button,.icon-label { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; min-height:44px; }
+.icon-button { flex:none; min-width:44px; }
+.leaflet-control-zoom.leaflet-bar a { display:grid; place-items:center; width:44px; height:44px; }
+#play[data-playing="false"] .pause-symbol,#play[data-playing="true"] .play-symbol { display:none; }

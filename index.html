@@ -14,12 +14,14 @@
   <div id="map" aria-label="Pan and zoom transit map"></div>
   <header class="map-header">
     <div class="brand"><span class="eyebrow">Cleveland Transit</span><h1>Replay</h1></div>
-    <form id="place-search" role="search">
-      <label class="sr-only" for="place">Find an address or stop</label>
-      <input id="place" type="search" placeholder="Address or stop" autocomplete="off" maxlength="160" required>
-      <button type="submit">Find</button>
-    </form>
-    <button id="locate" type="button">Use my location</button>
+    <div class="map-search">
+      <form id="place-search" role="search">
+        <label class="sr-only" for="place">Find an address or stop</label>
+        <input id="place" type="search" placeholder="Address or stop" autocomplete="off" maxlength="160" required>
+        <button class="icon-button" type="submit" aria-label="Find an address or stop" title="Find an address or stop"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#search"></use></svg></button>
+      </form>
+      <button id="locate" class="icon-button" type="button" aria-label="Use my location" title="Use my location"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#map-pin"></use></svg></button>
+    </div>
     <small id="live-credit" hidden>Data: <a href="https://www.riderta.com/developers">GCRTA</a> via Swiftly</small>
     <strong id="mode" class="pill">Loading</strong>
   </header>
@@ -27,7 +29,7 @@
     <summary>Routes &amp; buses <output id="count">0 vehicles</output></summary>
     <div class="panel-body">
       <label class="route-picker">Route <select id="route"><option value="">All routes</option></select></label>
-      <section aria-labelledby="nearby-title"><h2 id="nearby-title">Nearby stops</h2><p id="nearby-status" role="status">Search, use your location, or pick a point on the map.</p><button id="pick-point" type="button" aria-pressed="false">Pick a point</button><ul id="nearby-results"></ul></section>
+      <section aria-labelledby="nearby-title"><h2 id="nearby-title">Nearby stops</h2><p id="nearby-status" role="status">Search, use your location, or pick a point on the map.</p><button id="pick-point" class="icon-label" type="button" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#crosshair"></use></svg>Pick a point</button><ul id="nearby-results"></ul></section>
       <section><h2>Vehicle details</h2><div id="vehicle">Select a vehicle marker or a vehicle from the list.</div></section>
       <details><summary>Vehicles in view</summary><ul id="vehicle-list"></ul></details>
       <details><summary>Service changes</summary><div id="changes">Loading</div></details>
@@ -42,7 +44,9 @@
     <label for="scrub">Timeline <output id="time"></output></label>
     <input type="range" id="scrub" min="0" max="0" value="0" disabled>
     <div class="controls">
-      <button id="back" data-history aria-label="Back one minute">−1 min</button><button id="play" data-history>Play</button><button id="forward" data-history aria-label="Forward one minute">+1 min</button>
+      <button id="back" class="icon-label" data-history aria-label="Back one minute" title="Back one minute"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#rewind"></use></svg><span aria-hidden="true">1 min</span></button>
+      <button id="play" class="icon-button" data-history aria-label="Play" title="Play" data-playing="false"><svg class="ui-icon play-symbol" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#play"></use></svg><svg class="ui-icon pause-symbol" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#pause"></use></svg></button>
+      <button id="forward" class="icon-label" data-history aria-label="Forward one minute" title="Forward one minute"><span aria-hidden="true">1 min</span><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#fast-forward"></use></svg></button>
       <label>Speed <select id="speed"><option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="60">60×</option></select></label>
       <button id="live">Go live</button>
       <details id="jump-details"><summary>Jump to time</summary><form id="jump-form"><label class="sr-only" for="jump">Jump to time</label><input id="jump" type="datetime-local" step="1" required><button data-history>Go</button><small>Times use your device’s time zone.</small></form></details>
