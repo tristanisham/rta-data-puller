@@ -4,18 +4,22 @@ import { currentSchedule } from "./live-schedule.js";
 import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
 
 const $ = (id) => document.getElementById(id);
-const appearance=$("theme");
+const themeButtons=[...$("theme").querySelectorAll("button")];
 const themeKey="rta-map-theme";
-try {
-  const saved=localStorage.getItem(themeKey);
-  if(saved==="light"||saved==="hybrid") appearance.value=saved;
-} catch { /* no storage permission: dark stays the default */ }
-document.documentElement.dataset.theme=appearance.value;
-appearance.addEventListener("change",()=>{
-  const value=["light","hybrid"].includes(appearance.value)?appearance.value:"dark";
-  document.documentElement.dataset.theme=value;
+function applyTheme(value) {
+  const theme=["light","hybrid"].includes(value)?value:"dark";
+  document.documentElement.dataset.theme=theme;
+  for (const button of themeButtons) {
+    button.setAttribute("aria-pressed",String(button.dataset.appearance===theme));
+  }
+}
+try { applyTheme(localStorage.getItem(themeKey)); } catch { applyTheme("dark"); }
+for (const button of themeButtons) button.addEventListener("click",()=>{
+  const value=button.dataset.appearance;
+  applyTheme(value);
   try { localStorage.setItem(themeKey,value); } catch {}
 });
+const busSymbol=$("bus-symbol").content.firstElementChild;
 
 const header=document.querySelector(".map-header");
 if("ResizeObserver" in window) new ResizeObserver(()=>{
@@ -175,7 +179,7 @@ function render(frame) {
   const buttons=vehicles.map((v)=>{
     const t=tripFor(v), d=t?.delay;
     const click=()=>{chosen=v.id;render(activeFrame);};
-    const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({className:`vehicle-dot ${d==null?"unknown":d>=60?"late":""} ${chosen===v.id?"selected":""}`,iconSize:[15,15]}),title:`${v.label??v.id} · ${routeName(v.route)}`}).addTo(markers).on("click",click);
+    const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({html:busSymbol.cloneNode(true),className:`vehicle-marker ${d==null?"unknown":d>=60?"late":""} ${chosen===v.id?"selected":""}`,iconSize:[23,23]}),title:`${v.label??v.id} · ${routeName(v.route)}`}).addTo(markers).on("click",click);
     const color=routeColor(v.route);
     const markerNode=marker.getElement();
     markerNode?.style.setProperty("--route-ink",color);
