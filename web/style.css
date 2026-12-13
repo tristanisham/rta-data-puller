@@ -116,3 +116,7 @@ li { margin:.24rem 0; }
 .view-switch { font-size:.76rem; }
 
 #place::placeholder { color:var(--muted); opacity:1; }
+
+/* Keep the second network out of the layout until the map opts in. */
+#network-picker { grid-column:1 / -1; margin:0; }
+#network-picker[hidden] { display:none; }

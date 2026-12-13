@@ -14,7 +14,10 @@
 <main class="workspace">
   <div id="map" aria-label="Pan and zoom transit map"></div>
   <header class="map-header">
-    <div class="brand"><span class="eyebrow">Cleveland Transit</span><h1>Replay</h1><a id="view-switch" class="view-switch" href="?mode=replay" hidden>Replay history</a></div>
+    <div class="brand"><span class="eyebrow" id="network-name">Cleveland Transit</span><h1>Replay</h1><a id="view-switch" class="view-switch" href="?mode=replay" hidden>Replay history</a></div>
+    <label id="network-picker" class="route-picker" hidden>Transit system
+      <select id="network"><option value="cleveland">Greater Cleveland</option><option value="laketran">Laketran</option></select>
+    </label>
     <div class="map-search">
       <form id="place-search" role="search">
         <label class="sr-only" for="place">Find an address or stop</label>
@@ -42,7 +45,8 @@
       <details><summary>Feed status</summary><ul id="status"></ul></details>
       <details class="credits"><summary>Map &amp; sources</summary><label><input type="checkbox" id="streets" checked> Show streets</label>
         <p><a href="https://www.openstreetmap.org/fixthemap">Report a map issue</a></p>
-        <p>Transit: <a href="https://www.riderta.com/developers">Greater Cleveland Regional Transit Authority (GCRTA)</a>. Realtime feeds via Swiftly and Vontas; routes from GCRTA static GTFS when available. Independent, not endorsed by GCRTA.</p>
+        <p id="cleveland-source">Transit: <a href="https://www.riderta.com/developers">Greater Cleveland Regional Transit Authority (GCRTA)</a>. Realtime feeds via Swiftly and Vontas; routes from GCRTA static GTFS when available. Independent, not endorsed by GCRTA.</p>
+        <p id="laketran-source" hidden>Transit: <a href="https://laketran.com/about-laketran/use-of-laketran-data/">Laketran GTFS</a>. Independent, not endorsed by Laketran.</p>
       </details>
     </div>
   </details>
