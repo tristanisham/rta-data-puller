@@ -1,4 +1,5 @@
 import { findPlaces, nearbyStops, validPoint, clevelandDay } from "./nearby.js";
+import { currentSchedule } from "./live-schedule.js";
 import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
 
 const $ = (id) => document.getElementById(id);
@@ -27,7 +28,9 @@ let demo = false, live = true, playing = false, bounds = {from:null,to:null}, cu
 let point, picking=false, nearbyKey="", places;
 const nearbyGroup=L.layerGroup().addTo(map);
 if(matchMedia("(max-width:720px)").matches) $("routes-panel").open=false;
-let activeFrame, routeData = {routes:[],shapes:[]}, scheduleKey, activeRequest, playbackTimer;
+const emptySchedule = {routes:[],shapes:[]};
+let activeFrame, routeData = emptySchedule, scheduleKey, activeRequest, playbackTimer;
+let drawnLiveSchedule, drawnLiveRoute;
 const set = (node,text) => { node.textContent = text; };
 const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
 const routeName = (id) => routeData.routes.find((r)=>r.id===id)?.label ?? id ?? "Route unavailable";
@@ -42,7 +45,8 @@ function updateOptions(ids) {
   const previous=$("route").value, options=new Map(routeData.routes.map((r)=>[r.id,r.label]));
   for(const id of ids) if(id && !options.has(id)) options.set(id,id);
   if(previous && !options.has(previous)) options.set(previous,previous);
-  if ([...$("route").options].map(x=>x.value).join("\0") === ["", ...options.keys()].join("\0")) return;
+  const current=[...$("route").options];
+  if(current.length===options.size+1 && [...options].every(([id,label],i)=>current[i+1].value===id&&current[i+1].text===label)) return;
   $("route").replaceChildren(new Option("All routes",""),...[...options].map(([id,label])=>new Option(label,id)));
   $("route").value=previous;
 }
@@ -58,7 +62,12 @@ function polyline(text) {
   return pts;
 }
 function renderShapes(route) {
+  if(relayURL) {
+    if(drawnLiveSchedule===routeData&&drawnLiveRoute===route) return;
+    drawnLiveSchedule=routeData;drawnLiveRoute=route;
+  }
   shapes.clearLayers();
+  if(relayURL&&!route) return;
   for(const s of routeData.shapes) {
     if (route && route!==s.route) continue;
     L.polyline(s.points,{color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:"#14604f",weight:route?5:3,opacity:.6,interactive:false}).addTo(shapes);
@@ -255,16 +264,30 @@ $("live").addEventListener("click",()=>{stop();live=true;cursor=Date.now();void 
 if(relayURL) {
   document.body.classList.add("live-only");
   $("live-credit").hidden=false;
-  let busy=false;
+  let busy=false, staticSchedule;
+  const applySchedule=(at)=>{
+    const next=currentSchedule(staticSchedule,at)??emptySchedule;
+    if(next===routeData) return false;
+    routeData=next;
+    scheduleKey=next.serviceFrom;
+    return true;
+  };
+  void api("/live-schedule.json",AbortSignal.timeout(10_000)).then(data=>{
+    staticSchedule=data;
+    if(!applySchedule(activeFrame?.at??cursor)) return;
+    if(activeFrame) render(activeFrame);
+    else { updateOptions([]);renderShapes($("route").value);showNearby(true); }
+  }).catch(()=>{ /* the live feed remains usable without the stop index */ });
   const refresh=async()=>{
     if(busy||document.visibilityState!=="visible") return;
     busy=true;
     try {
       const data=await api(relayURL,AbortSignal.timeout(10_000));
-      cursor=data.at;controls();render(data);
+      cursor=data.at;applySchedule(cursor);controls();render(data);
       if(!data.feeds.vehicles.records.length) set($("mode"),"LIVE · no fresh positions");
     }catch{
-      markers.clearLayers(); set($("count"),"Live feed unavailable"); set($("mode"),"LIVE · unavailable");
+      activeFrame=undefined;
+      markers.clearLayers(); $("vehicle-list").replaceChildren(); set($("count"),"Live feed unavailable"); set($("mode"),"LIVE · unavailable");
       list($("status"),["Waiting for the next live update."]); set($("changes"),"No live changes available.");
       vehicleDetails(null,null,cursor);
     }finally{busy=false;}

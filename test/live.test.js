@@ -25,7 +25,7 @@ const storage=()=>{
 
 test("live relay shares one pair of calls and never stores positions or trips",async()=>{
   const state=storage();let at=t;const calls=[];
-  const upstream=async(url,opts)=>{calls.push(url.pathname);assert.equal(opts.redirect,"error");return url.pathname.endsWith("trip-updates")?trip(at):vehicle(at);};
+  const upstream=async(url,opts)=>{calls.push(url.pathname);assert.equal(opts.redirect,"manual");return url.pathname.endsWith("trip-updates")?trip(at):vehicle(at);};
   const view=liveCollector({env,state,upstream,now:()=>at});
   assert.equal(calls.length,0);
   const [a,b]=await Promise.all([view(),view()]);
@@ -74,4 +74,32 @@ test("the Hono Worker serves only the map's origin through a SQLite DO",async()=
     assert.equal(valid.headers.get("access-control-allow-origin"),origin);
     assert.equal((await valid.json()).feeds.vehicles.state,"missing");
   }finally {await mf.dispose();}
+});
+
+test("default upstream passes an HTTPS string to the Workers fetch receiver",async(tctx)=>{
+  const calls=[];
+  tctx.mock.method(globalThis,"fetch",function(url,opts){
+    assert.equal(this,globalThis);
+    assert.equal(typeof url,"string");
+    assert.equal(opts.redirect,"manual");
+    calls.push(url);
+    return Promise.resolve(url.endsWith("trip-updates")?trip(t):vehicle(t));
+  });
+  const frame=await liveCollector({env,state:storage(),now:()=>t})();
+  assert.equal(calls.length,2);
+  assert.equal(frame.feeds.vehicles.records[0].id,"bus-1");
+  assert.equal(frame.feeds.trips.records.length,1);
+});
+
+test("a manual upstream redirect is rejected without serving data", async()=>{
+  const calls=[];
+  const upstream=async (url,options)=>{
+    calls.push(url.hostname);
+    assert.equal(options.redirect,"manual");
+    return new Response(null,{status:302,headers:{Location:"https://elsewhere.invalid/"}});
+  };
+  const frame=await liveCollector({env,state:storage(),upstream,now:()=>t})();
+  assert.deepEqual(calls,["api.goswift.ly","api.goswift.ly"]);
+  assert.equal(frame.feeds.vehicles.state,"missing");
+  assert.equal(frame.feeds.trips.state,"missing");
 });
