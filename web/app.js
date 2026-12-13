@@ -22,7 +22,26 @@ if("ResizeObserver" in window) new ResizeObserver(()=>{
   document.documentElement.style.setProperty("--map-header-end",`${header.offsetTop+header.offsetHeight}px`);
 }).observe(header);
 
-const map = L.map("map", { zoomControl:false }).setView([41.495,-81.680],12);
+const params=new URLSearchParams(location.search);
+const lakeEnabled=import.meta.env.VITE_RTA_LAKETRAN==="true";
+const lake=lakeEnabled&&params.get("agency")==="laketran";
+if(lakeEnabled) {
+  $("network-picker").hidden=false;
+  $("network").value=lake?"laketran":"cleveland";
+  $("network").addEventListener("change",()=>{
+    location.assign($("network").value==="laketran"?"?agency=laketran":location.pathname);
+  });
+}
+if(lake) {
+  $("network-name").textContent="Lake County Transit";
+  $("cleveland-source").hidden=true;
+  $("laketran-source").hidden=false;
+  const credit=document.createElement("a");
+  credit.href="https://laketran.com/about-laketran/use-of-laketran-data/";
+  credit.textContent="Laketran GTFS";
+  $("live-credit").replaceChildren("Data: ",credit);
+}
+const map = L.map("map", { zoomControl:false }).setView(lake?[41.665,-81.346]:[41.495,-81.680],12);
 // Leaflet supplies the controls' accessible names and keyboard behavior.
 const zoomIcon = (name) => `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#${name}"></use></svg>`;
 L.control.zoom({position:"topright",zoomInText:zoomIcon("plus"),zoomOutText:zoomIcon("minus")}).addTo(map);
@@ -39,18 +58,18 @@ const names = { vehicles:"Vehicle positions", trips:"Trip updates", modification
 const fmt = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
 const step = 15_000;
 const replayEnabled=import.meta.env.VITE_RTA_REPLAY==="true";
-const replayMode=replayEnabled&&new URLSearchParams(location.search).get("mode")==="replay";
-if(replayEnabled) {
+const replayMode=replayEnabled&&!lake&&params.get("mode")==="replay";
+if(replayEnabled&&!lake) {
   const link=$("view-switch");
   link.hidden=false;
   if(replayMode) { link.href=location.pathname; link.textContent="Back to live map"; }
 }
 const relayURL = (() => {
-  if(replayMode) return null;
+  if(replayMode || (lake && import.meta.env.VITE_RTA_LAKETRAN_LIVE!=="true")) return null;
   try {
     const u=new URL(import.meta.env.VITE_RTA_LIVE_ENDPOINT);
     return u.protocol==="https:" && u.hostname.endsWith(".workers.dev") && !u.username && !u.password &&
-      !u.port && u.pathname==="/api/live" && !u.search && !u.hash ? u.href : null;
+      !u.port && u.pathname==="/api/live" && !u.search && !u.hash ? (lake?new URL("/api/live/laketran",u).href:u.href) : null;
   } catch { return null; }
 })();
 let demo = false, live = true, playing = false, bounds = {from:null,to:null}, cursor = Date.now(), chosen = null;
@@ -99,12 +118,12 @@ function renderShapes(route) {
   const swatch=$("route-swatch");
   swatch.hidden=!route;
   swatch.style.setProperty("--route-ink",routeColor(route));
-  if(relayURL) {
+  if(relayURL||lake) {
     if(drawnLiveSchedule===routeData&&drawnLiveRoute===route) return;
     drawnLiveSchedule=routeData;drawnLiveRoute=route;
   }
   shapes.clearLayers();
-  if(relayURL&&!route) return;
+  if((relayURL||lake)&&!route) return;
   for(const s of routeData.shapes) {
     if (route && route!==s.route) continue;
     L.polyline(s.points,{color:routeColor(s.route),weight:route?5:3,opacity:.6,interactive:false}).addTo(shapes);
@@ -269,7 +288,7 @@ function controls() {
   playButton.dataset.playing=String(playing);
   playButton.setAttribute("aria-label",playLabel);
   playButton.title=playLabel;
-  $("live").disabled=demo||Boolean(relayURL);
+  $("live").disabled=demo||lake||Boolean(relayURL);
 }
 async function frame(force=false) {
   controls();
@@ -293,7 +312,7 @@ function seek(time) {
   live=false;cursor=Math.max(bounds.from,Math.min(bounds.to,time));void frame();
 }
 function stop(){playing=false;clearInterval(playbackTimer);controls();}
-$("route").addEventListener("change",()=>activeFrame&&render(activeFrame));
+$("route").addEventListener("change",()=>activeFrame?render(activeFrame):renderShapes($("route").value));
 $("scrub").addEventListener("input",()=>{stop();seek(Number($("scrub").value));});
 $("scrub").addEventListener("keydown",(e)=>{
   const target={Home:bounds.from,End:bounds.to,ArrowLeft:cursor-step,ArrowDown:cursor-step,ArrowRight:cursor+step,ArrowUp:cursor+step,PageDown:cursor-60_000,PageUp:cursor+60_000}[e.key];
@@ -315,7 +334,7 @@ $("play").addEventListener("click",()=>{
   },500);
 });
 $("live").addEventListener("click",()=>{if(replayMode){location.assign(location.pathname);return;}stop();live=true;cursor=Date.now();void frame(true);});
-if(relayURL) {
+if(relayURL||lake) {
   document.body.classList.add("live-only");
   $("live-credit").hidden=false;
   let busy=false, staticSchedule;
@@ -326,12 +345,17 @@ if(relayURL) {
     scheduleKey=next.serviceFrom;
     return true;
   };
-  void api("/live-schedule.json",AbortSignal.timeout(10_000)).then(data=>{
+  void api(lake?"/laketran-schedule.json":"/live-schedule.json",AbortSignal.timeout(10_000)).then(data=>{
     staticSchedule=data;
-    if(!applySchedule(activeFrame?.at??cursor)) return;
+    if(!applySchedule(activeFrame?.at??cursor)) {
+      if(lake&&!relayURL) set($("count"),"No current schedule");
+      return;
+    }
     if(activeFrame) render(activeFrame);
     else { updateOptions([]);renderShapes($("route").value);showNearby(true); }
-  }).catch(()=>{ /* the live feed remains usable without the stop index */ });
+  }).catch(()=>{
+    if(lake&&!relayURL) set($("count"),"Schedule unavailable");
+  });
   const refresh=async()=>{
     if(busy||document.visibilityState!=="visible") return;
     busy=true;
@@ -346,9 +370,16 @@ if(relayURL) {
     }finally{busy=false;}
   };
   controls();
-  void refresh();
-  document.addEventListener("visibilitychange",refresh);
-  setInterval(refresh,step);
+  if(relayURL) {
+    void refresh();
+    document.addEventListener("visibilitychange",refresh);
+    setInterval(refresh,step);
+  } else {
+    setMode("SCHEDULE ONLY");
+    set($("count"),"Scheduled routes and stops");
+    list($("status"),["No live Laketran feed is enabled."]);
+    set($("changes"),"Service alerts are not enabled for this view.");
+  }
 } else if(replayMode) {
   live=false;
   try {

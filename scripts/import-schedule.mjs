@@ -3,9 +3,9 @@ import { unzipSync } from "fflate";
 import { parse } from "csv-parse/sync";
 import { createHash } from "node:crypto";
 
-const [input, from, through, output] = process.argv.slice(2);
+const [input, from, through, output, source="Greater Cleveland Regional Transit Authority (GCRTA)"] = process.argv.slice(2);
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s??"") && !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;
-if (!input || !output || !isDate(from) || !isDate(through) || through<from) throw Error("Usage: node scripts/import-schedule.mjs schedule.zip YYYY-MM-DD YYYY-MM-DD output.json");
+if (!input || !output || !isDate(from) || !isDate(through) || through<from) throw Error("Usage: node scripts/import-schedule.mjs schedule.zip YYYY-MM-DD YYYY-MM-DD output.json [source name]");
 let expanded = 0;
 const zip = unzipSync(await readFile(input), {filter: ({name,originalSize}) => {
   if(!["routes.txt","trips.txt","shapes.txt","feed_info.txt","stops.txt","stop_times.txt","calendar.txt","calendar_dates.txt"].includes(name)) return false;
@@ -76,7 +76,7 @@ for(const row of csv("stop_times.txt",true)) {
   stop.services.set(JSON.stringify(line),line);
 }
 const stops=[...stopById.values()].filter(s=>s.services.size).map(s=>({...s,services:[...s.services.values()]}));
-const body=JSON.stringify({source:"Greater Cleveland Regional Transit Authority (GCRTA)",serviceFrom:from,serviceThrough:through,routes,shapes,stops,calendar});
+const body=JSON.stringify({source,serviceFrom:from,serviceThrough:through,routes,shapes,stops,calendar});
 if(Buffer.byteLength(body)>8*1024*1024)throw Error("Schedule exceeds 8 MiB; simplify shapes or index stops separately before publishing");
 const key=`schedule/${from}/${createHash("sha256").update(body).digest("hex")}.json`;
 await writeFile(output,body,{flag:"wx"});

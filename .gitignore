@@ -13,3 +13,4 @@ dist/
 
 # Generated from the agency GTFS at deployment; do not commit data.
 /public/live-schedule.json
+/public/laketran-schedule.json
