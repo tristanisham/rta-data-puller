@@ -3,7 +3,7 @@ import { FEEDS, boundedBody, decode, retryAt, sourceURL } from "./feeds.js";
 const PERIOD = 15_000, MAX_AGE = 90_000, TIMEOUT = 8_000;
 const liveFeeds = ["vehicles", "trips"];
 
-export function liveCollector({state, env, upstream=fetch, now=Date.now}) {
+export function liveCollector({state, env, upstream=(url,options)=>globalThis.fetch(url.href,options), now=Date.now}) {
   const recent = new Map();
   let inFlight;
   async function pull(feed) {
@@ -15,7 +15,7 @@ export function liveCollector({state, env, upstream=fetch, now=Date.now}) {
     let status=0, requestedRetry=null;
     try {
       const url = sourceURL(feed,env[spec.token]);
-      const res=await upstream(url,{redirect:"error",signal:AbortSignal.timeout(TIMEOUT),headers:{
+      const res=await upstream(url,{redirect:"manual",signal:AbortSignal.timeout(TIMEOUT),headers:{
         "User-Agent":"RTA-Replay-Map/1.0 (+https://rta.tristanisham.com)",Accept:"application/x-protobuf, application/octet-stream",
       }});
       status=res.status;
