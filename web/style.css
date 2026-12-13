@@ -73,7 +73,10 @@ li { margin:.24rem 0; }
 .vehicle-marker svg { width:16px; height:16px; pointer-events:none; }
 .vehicle-marker.late { border-style:dashed; }
 .vehicle-marker.unknown { border-style:dotted; }
-.vehicle-marker.selected { border-color:#fce58b; border-style:solid; box-shadow:0 0 0 2px #202b32; }
+/* Keep the selection halo distinct from every route color and both basemaps. */
+.vehicle-marker.selected {
+  box-shadow:0 0 0 2px #111827, 0 0 0 4px #fff, 0 0 0 6px #111827;
+}
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 @media(max-width:720px) {
   .map-header { display:grid; grid-template-columns:minmax(0,1fr) auto; }

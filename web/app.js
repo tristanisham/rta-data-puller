@@ -178,8 +178,9 @@ function render(frame) {
   const oldFocus=document.activeElement?.dataset?.vehicle;
   const buttons=vehicles.map((v)=>{
     const t=tripFor(v), d=t?.delay;
+    const isSelected=chosen===v.id;
     const click=()=>{chosen=v.id;render(activeFrame);};
-    const marker=L.marker([v.lat,v.lon],{icon:L.divIcon({html:busSymbol.cloneNode(true),className:`vehicle-marker ${d==null?"unknown":d>=60?"late":""} ${chosen===v.id?"selected":""}`,iconSize:[23,23]}),title:`${v.label??v.id} · ${routeName(v.route)}`}).addTo(markers).on("click",click);
+    const marker=L.marker([v.lat,v.lon],{zIndexOffset:isSelected?1000:0,icon:L.divIcon({html:busSymbol.cloneNode(true),className:`vehicle-marker ${d==null?"unknown":d>=60?"late":""} ${isSelected?"selected":""}`,iconSize:[23,23]}),title:`${v.label??v.id} · ${routeName(v.route)}`}).addTo(markers).on("click",click);
     const color=routeColor(v.route);
     const markerNode=marker.getElement();
     markerNode?.style.setProperty("--route-ink",color);
