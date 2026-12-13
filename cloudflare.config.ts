@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => ({
     env: {
       DB: bindings.d1({ name: "rta-replay-index" }),
       ...(mode === "approved-ingest" ? { ARCHIVE: bindings.r2({ name: "rta-replay-private" }) } : {}),
+      ROLLING_ARCHIVE: bindings.text("false"),
       INGEST_ENABLED: bindings.text("false"),
       PUBLIC_DATA_ENABLED: bindings.text("false"),
     },

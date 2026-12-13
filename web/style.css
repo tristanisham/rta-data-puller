@@ -1,13 +1,20 @@
 :root {
-  color-scheme: light;
+  color-scheme:dark;
+  --ink:#e7f3f0; --muted:#a7c2bc; --line:#435852; --paper:#182925;
+  --mint:#25483e; --brand:#9ce5cc; --base:#152321; --map:#1b302b;
+  --control:#203630; --accent:#24614f; --focus:#73c8e9; --edge:clamp(.55rem,2vw,1.25rem);
+  font:16px/1.4 system-ui,sans-serif; background:var(--base); color:var(--ink);
+}
+:root[data-theme="light"] {
+  color-scheme:light;
   --ink:#182f37; --muted:#4c6468; --line:#bfcdc7; --paper:#fffef8;
-  --mint:#dcebe3; --brand:#0a5848; --edge:clamp(.55rem,2vw,1.25rem);
-  font:16px/1.4 system-ui,sans-serif; background:#e1eae3; color:var(--ink);
+  --mint:#dcebe3; --brand:#0a5848; --base:#e1eae3; --map:#dce9e3;
+  --control:#fff; --accent:#0a5848; --focus:#166e91;
 }
 * { box-sizing:border-box; }
 body { margin:0; }
 .workspace { position:relative; isolation:isolate; min-height:26rem; height:100vh; height:100dvh; }
-#map { position:absolute; inset:0; background:#dce9e3; }
+#map { position:absolute; inset:0; background:var(--map); }
 .leaflet-container { font-family:inherit!important; }
 .leaflet-bottom.leaflet-right { right:var(--edge); bottom:.15rem; }
 .leaflet-top.leaflet-right { top:5.3rem; }
@@ -40,12 +47,12 @@ h2 { margin:0 0 .35rem; font-size:1rem; }
 .controls,#jump-form { display:flex; align-items:center; gap:.4rem; flex-wrap:wrap; }
 #jump-form { margin-top:.35rem; }
 button,select,input,summary { font:inherit; }
-button,select,input:not([type=range]):not([type=checkbox]) { border:1px solid var(--line); border-radius:.5rem; padding:.3rem .5rem; background:#fff; color:var(--ink); }
+button,select,input:not([type=range]):not([type=checkbox]) { border:1px solid var(--line); border-radius:.5rem; padding:.3rem .5rem; background:var(--control); color:var(--ink); }
 button:hover:not(:disabled),summary:hover { cursor:pointer; }
 button:hover:not(:disabled) { background:var(--mint); }
 button:disabled { opacity:.52; }
-:focus-visible { outline:2px solid #166e91; outline-offset:2px; }
-#live { color:#fff; background:var(--brand); border-color:var(--brand); }
+:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+#live { color:#fff; background:var(--accent); border-color:var(--accent); }
 #pick-point[aria-pressed=true] { background:var(--mint); }
 #map.picking { cursor:crosshair; }
 small,p { color:var(--muted); }
@@ -88,3 +95,12 @@ li { margin:.24rem 0; }
 .icon-button { flex:none; min-width:44px; }
 .leaflet-control-zoom.leaflet-bar a { display:grid; place-items:center; width:44px; height:44px; }
 #play[data-playing="false"] .pause-symbol,#play[data-playing="true"] .play-symbol { display:none; }
+
+/* Darken only the street raster. Keep vector routes, markers, and source credit readable. */
+[data-theme="dark"] .leaflet-tile-pane { filter:invert(1) hue-rotate(180deg) brightness(.84) saturate(.65); }
+[data-theme="dark"] .leaflet-control-zoom.leaflet-bar a { color:var(--ink); background:var(--control); border-color:var(--line); }
+[data-theme="dark"] .leaflet-control-zoom.leaflet-bar a:hover { background:var(--mint); }
+[data-theme="dark"] .leaflet-container .leaflet-control-attribution { background:var(--paper); color:var(--muted); }
+[data-theme="dark"] .leaflet-container .leaflet-control-attribution a { color:var(--brand); }
+.theme-picker { display:flex; align-items:center; gap:.5rem; margin:.45rem 0; }
+.view-switch { font-size:.76rem; }

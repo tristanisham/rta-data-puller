@@ -5,6 +5,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { build } from "esbuild";
 import gtfs from "gtfs-realtime-bindings";
 import { collect, handle } from "../src/worker.js";
+import { RETENTION_MS, claimReplayRead, pruneRolling, saveRolling } from "../src/rolling.js";
 import { FEEDS, decode, sourceURL, retryAt } from "../src/feeds.js";
 
 const ts=Date.UTC(2026,11,12,17);
@@ -16,9 +17,9 @@ const payload={
   alerts:{alert:{headerText:{translation:[{text:"Detour",language:"en"}]},activePeriod:[{start:ts/1000}],informedEntity:[{routeId:"route-1"}]}},
 };
 const raw=(feed,t=ts,entity=payload[feed])=>gtfs.transit_realtime.FeedMessage.encode({header:{gtfsRealtimeVersion:"2.0",timestamp:t/1000},entity:[{id:feed,...entity}]}).finish();
-const config={INGEST_ENABLED:"true",PUBLIC_DATA_ENABLED:"true",RETENTION_DAYS:"30"};
+const config={INGEST_ENABLED:"true",PUBLIC_DATA_ENABLED:"true",ROLLING_ARCHIVE:"true"};
 for(const [feed,s] of Object.entries(FEEDS)){ config[s.token]=urls[feed]; config[s.period]="60"; }
-const schema=(await readFile(new URL("../migrations/0001_archive.sql",import.meta.url),"utf8")).split(";").filter(s=>s.trim());
+const schema=(await Promise.all(["0001_archive","0002_rolling"].map(x=>readFile(new URL(`../migrations/${x}.sql`,import.meta.url),"utf8")))).join("\n").split(";").filter(s=>s.trim());
 const bundle=await build({entryPoints:["src/worker.js"],bundle:true,write:false,format:"esm",target:"es2022"});
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{name:"rta",modules:[{type:"ESModule",path:"worker.js",contents:bundle.outputFiles[0].text}],compatibilityDate:"2026-12-12",d1Databases:["DB"],r2Buckets:["ARCHIVE"],bindings:config}]}));
 after(()=>mf.dispose());
@@ -58,7 +59,7 @@ test("scheduled collection, D1 history, exact bytes, live and historical views",
   const all=(await DB.prepare("SELECT * FROM observations").all()).results;
   assert.equal(all.length,4);
   const obj=await ARCHIVE.get(all.find(x=>x.feed==="vehicles").raw_key);
-  assert.deepEqual(new Uint8Array(await obj.arrayBuffer()),new Uint8Array(raw("vehicles")));
+  assert.deepEqual(new Uint8Array(await new Response(obj.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()),new Uint8Array(raw("vehicles")));
   const b=await (await handle(get("/api/coverage"),env,ts+6000)).json();
   assert.deepEqual(b,{from:ts+1000,to:ts+1000});
   const future=await (await handle(get("/api/frame?at="+ts),env,ts+6000)).json();
@@ -73,9 +74,10 @@ test("scheduled collection, D1 history, exact bytes, live and historical views",
   assert.equal(r.feeds.vehicles.state,"stale");assert.deepEqual(r.feeds.vehicles.records,[]);
   const live=await mf.dispatchFetch("https://rta.example/api/frame");
   assert.equal(live.status,200);
+  await DB.prepare("DELETE FROM archive_read_budget").run();
 });
 test("429 honors backoff and no immediate retry",async()=>{
-  const later=ts+60_000;
+  const later=ts+180_000;
   let calls=0;
   await collect(env,later,()=>{calls++;return new Response("stop",{status:429,headers:{"Retry-After":"900"}});},()=>later);
   assert.equal(calls,4);
@@ -103,7 +105,7 @@ test("replay all 68 previously captured source snapshots locally", { skip: !proc
     await database.batch(schema.map(s=>database.prepare(s)));
     const local={...env,DB:database,ARCHIVE:bucket};
     for(let n=1;n<=17;n++){
-      const slot=ts+n*60_000;
+      const slot=ts+n*180_000;
       const results=await collect(local,slot,async (u)=>{
         const key=Object.keys(urls).find(k=>urls[k]===u.href);
         const buffer=await readFile(`${base}/${dirs[key]}/${String(n).padStart(3,"0")}.pb`);
@@ -114,4 +116,30 @@ test("replay all 68 previously captured source snapshots locally", { skip: !proc
     const counts=(await database.prepare("SELECT feed,COUNT(*) AS n FROM observations GROUP BY feed").all()).results;
     assert.deepEqual(Object.fromEntries(counts.map(({feed,n})=>[feed,n])),{alerts:17,modifications:17,trips:17,vehicles:17});
   }finally{await fresh.dispose();}
+});
+
+test("read quota is fail-closed and resets only on a later UTC day",async()=>{
+  const day=Math.floor(ts/86_400_000);
+  await DB.prepare("UPDATE archive_read_budget SET day=?,used=10000 WHERE id=1").bind(day).run();
+  assert.equal(await claimReplayRead(env,ts),false);
+  assert.equal((await handle(get("/api/frame?at="+ts),env,ts)).status,429);
+  assert.equal(await claimReplayRead(env,ts+86_400_000),true);
+  assert.equal(await claimReplayRead(env,ts),false);
+});
+
+test("72-hour expiry and byte budget account for competing writes and failed deletes",async()=>{
+  const entry={feed:"vehicles",scheduledAt:ts+600_000,collectedAt:ts+600_000,producerAt:ts,raw:raw("vehicles"),display:[],count:1};
+  const base=(await DB.prepare("SELECT bytes FROM archive_budget").first()).bytes;
+  const limit=String(base+6500);
+  const r=await Promise.all([saveRolling({...env,ARCHIVE_BYTE_LIMIT:limit},entry),saveRolling({...env,ARCHIVE_BYTE_LIMIT:limit},{...entry,feed:"trips"})]);
+  assert.equal(r.filter(Boolean).length,1);
+  const added=(await DB.prepare("SELECT bytes FROM archive_budget").first()).bytes;
+  assert.ok(added<=Number(limit));
+  assert.equal((await handle(get("/api/frame?at="+ts),env,ts+RETENTION_MS+1)).status,404);
+  await assert.rejects(pruneRolling({...env,ARCHIVE:{delete:async()=>{throw Error("test");}}},entry.collectedAt+RETENTION_MS));
+  assert.equal((await DB.prepare("SELECT bytes FROM archive_budget").first()).bytes,added);
+  assert.equal(await pruneRolling(env,entry.collectedAt+RETENTION_MS),5);
+  assert.equal((await DB.prepare("SELECT bytes FROM archive_budget").first()).bytes,0);
+  assert.equal((await DB.prepare("SELECT count(*) as n FROM observations").first()).n,0);
+  assert.equal((await ARCHIVE.list({prefix:"rolling/"})).objects.length,0);
 });

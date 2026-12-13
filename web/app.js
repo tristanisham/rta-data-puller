@@ -1,9 +1,22 @@
 import { findPlaces, nearbyStops, validPoint, clevelandDay } from "./nearby.js";
+import { currentSchedule } from "./live-schedule.js";
 import { demoCoverage, demoFrame, demoRoutes } from "./fixture.js";
 
 const $ = (id) => document.getElementById(id);
+const appearance=$("theme");
+const themeKey="rta-map-theme";
+try {
+  if(localStorage.getItem(themeKey)==="light") appearance.value="light";
+} catch { /* no storage permission: dark stays the default */ }
+document.documentElement.dataset.theme=appearance.value;
+appearance.addEventListener("change",()=>{
+  const value=appearance.value==="light"?"light":"dark";
+  document.documentElement.dataset.theme=value;
+  try { localStorage.setItem(themeKey,value); } catch {}
+});
+
 const map = L.map("map", { zoomControl:false }).setView([41.495,-81.680],12);
-// Leaflet supplies the controls\' accessible names and keyboard behavior.
+// Leaflet supplies the controls' accessible names and keyboard behavior.
 const zoomIcon = (name) => `<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#${name}"></use></svg>`;
 L.control.zoom({position:"topright",zoomInText:zoomIcon("plus"),zoomOutText:zoomIcon("minus")}).addTo(map);
 const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -18,7 +31,15 @@ const shapes = L.layerGroup().addTo(map), markers = L.layerGroup().addTo(map);
 const names = { vehicles:"Vehicle positions", trips:"Trip updates", modifications:"Trip modifications", alerts:"Service alerts" };
 const fmt = new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium"});
 const step = 15_000;
+const replayEnabled=import.meta.env.VITE_RTA_REPLAY==="true";
+const replayMode=replayEnabled&&new URLSearchParams(location.search).get("mode")==="replay";
+if(replayEnabled) {
+  const link=$("view-switch");
+  link.hidden=false;
+  if(replayMode) { link.href=location.pathname; link.textContent="Back to live map"; }
+}
 const relayURL = (() => {
+  if(replayMode) return null;
   try {
     const u=new URL(import.meta.env.VITE_RTA_LIVE_ENDPOINT);
     return u.protocol==="https:" && u.hostname.endsWith(".workers.dev") && !u.username && !u.password &&
@@ -29,7 +50,9 @@ let demo = false, live = true, playing = false, bounds = {from:null,to:null}, cu
 let point, picking=false, nearbyKey="", places;
 const nearbyGroup=L.layerGroup().addTo(map);
 if(matchMedia("(max-width:720px)").matches) $("routes-panel").open=false;
-let activeFrame, routeData = {routes:[],shapes:[]}, scheduleKey, activeRequest, playbackTimer;
+const emptySchedule = {routes:[],shapes:[]};
+let activeFrame, routeData = emptySchedule, scheduleKey, activeRequest, playbackTimer;
+let drawnLiveSchedule, drawnLiveRoute;
 const set = (node,text) => { node.textContent = text; };
 const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
 const routeName = (id) => routeData.routes.find((r)=>r.id===id)?.label ?? id ?? "Route unavailable";
@@ -44,7 +67,8 @@ function updateOptions(ids) {
   const previous=$("route").value, options=new Map(routeData.routes.map((r)=>[r.id,r.label]));
   for(const id of ids) if(id && !options.has(id)) options.set(id,id);
   if(previous && !options.has(previous)) options.set(previous,previous);
-  if ([...$("route").options].map(x=>x.value).join("\0") === ["", ...options.keys()].join("\0")) return;
+  const current=[...$("route").options];
+  if(current.length===options.size+1 && [...options].every(([id,label],i)=>current[i+1].value===id&&current[i+1].text===label)) return;
   $("route").replaceChildren(new Option("All routes",""),...[...options].map(([id,label])=>new Option(label,id)));
   $("route").value=previous;
 }
@@ -60,7 +84,12 @@ function polyline(text) {
   return pts;
 }
 function renderShapes(route) {
+  if(relayURL) {
+    if(drawnLiveSchedule===routeData&&drawnLiveRoute===route) return;
+    drawnLiveSchedule=routeData;drawnLiveRoute=route;
+  }
   shapes.clearLayers();
+  if(relayURL&&!route) return;
   for(const s of routeData.shapes) {
     if (route && route!==s.route) continue;
     L.polyline(s.points,{color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:"#14604f",weight:route?5:3,opacity:.6,interactive:false}).addTo(shapes);
@@ -216,7 +245,7 @@ function controls() {
 }
 async function frame(force=false) {
   controls();
-  const t=live?null:Math.max(bounds.from??0,Math.floor(cursor/step)*step);
+  const t=live?null:Math.max(bounds.from??0,cursor===bounds.to?cursor:Math.floor(cursor/step)*step);
   const key=clevelandDay(t??Date.now());
   activeRequest?.abort();
   const request=new AbortController(); activeRequest=request;
@@ -257,20 +286,34 @@ $("play").addEventListener("click",()=>{
     if(cursor>=bounds.to)stop();
   },500);
 });
-$("live").addEventListener("click",()=>{stop();live=true;cursor=Date.now();void frame(true);});
+$("live").addEventListener("click",()=>{if(replayMode){location.assign(location.pathname);return;}stop();live=true;cursor=Date.now();void frame(true);});
 if(relayURL) {
   document.body.classList.add("live-only");
   $("live-credit").hidden=false;
-  let busy=false;
+  let busy=false, staticSchedule;
+  const applySchedule=(at)=>{
+    const next=currentSchedule(staticSchedule,at)??emptySchedule;
+    if(next===routeData) return false;
+    routeData=next;
+    scheduleKey=next.serviceFrom;
+    return true;
+  };
+  void api("/live-schedule.json",AbortSignal.timeout(10_000)).then(data=>{
+    staticSchedule=data;
+    if(!applySchedule(activeFrame?.at??cursor)) return;
+    if(activeFrame) render(activeFrame);
+    else { updateOptions([]);renderShapes($("route").value);showNearby(true); }
+  }).catch(()=>{ /* the live feed remains usable without the stop index */ });
   const refresh=async()=>{
     if(busy||document.visibilityState!=="visible") return;
     busy=true;
     try {
       const data=await api(relayURL,AbortSignal.timeout(10_000));
-      cursor=data.at;controls();render(data);
+      cursor=data.at;applySchedule(cursor);controls();render(data);
       if(!data.feeds.vehicles.records.length) set($("mode"),"LIVE · no fresh positions");
     }catch{
-      markers.clearLayers(); set($("count"),"Live feed unavailable"); set($("mode"),"LIVE · unavailable");
+      activeFrame=undefined;
+      markers.clearLayers(); $("vehicle-list").replaceChildren(); set($("count"),"Live feed unavailable"); set($("mode"),"LIVE · unavailable");
       list($("status"),["Waiting for the next live update."]); set($("changes"),"No live changes available.");
       vehicleDetails(null,null,cursor);
     }finally{busy=false;}
@@ -279,10 +322,21 @@ if(relayURL) {
   void refresh();
   document.addEventListener("visibilitychange",refresh);
   setInterval(refresh,step);
+} else if(replayMode) {
+  live=false;
+  try {
+    bounds=await api("/api/coverage");
+    if(bounds.to===null) throw Error("not_ready");
+    cursor=bounds.to;
+    await frame(true);
+  } catch {
+    controls();
+    set($("mode"),"REPLAY · unavailable");
+    set($("count"),"No saved trips yet");
+  }
 } else {
-try { bounds=await api("/api/coverage"); }
-catch(e) { if(e.message==="503"){demo=true;live=false;bounds=demoCoverage;cursor=bounds.from;routeData=demoRoutes;} }
-await frame(true);
-setInterval(async()=>{if(!demo&&live&&document.visibilityState==="visible"){try{bounds=await api("/api/coverage");}catch{} await frame(true);}},15_000);
-
+  try { bounds=await api("/api/coverage"); }
+  catch(e) { if(e.message==="503"){demo=true;live=false;bounds=demoCoverage;cursor=bounds.from;routeData=demoRoutes;} }
+  await frame(true);
+  setInterval(async()=>{if(!demo&&live&&document.visibilityState==="visible"){try{bounds=await api("/api/coverage");}catch{} await frame(true);}},15_000);
 }
