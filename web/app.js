@@ -33,20 +33,31 @@ const params=new URLSearchParams(location.search);
 const lakeEnabled=import.meta.env.VITE_RTA_LAKETRAN==="true";
 const lake=lakeEnabled&&params.get("agency")==="laketran";
 if(lakeEnabled) {
-  $("network-picker").hidden=false;
-  $("network").value=lake?"laketran":"cleveland";
-  $("network").addEventListener("change",()=>{
-    location.assign($("network").value==="laketran"?"?agency=laketran":location.pathname);
+  const picker=$("network-picker"), summary=picker.querySelector("summary");
+  picker.hidden=false;
+  if(import.meta.env.VITE_RTA_LAKETRAN_LIVE==="true") {
+    $("laketran-description").textContent="Live vehicles when available and official Lake County schedules. No replay.";
+  }
+  if(lake) {
+    $("selected-network").textContent="Laketran";
+    $("cleveland-network").removeAttribute("aria-current");
+    $("laketran-network").setAttribute("aria-current","page");
+  }
+  document.addEventListener("click",event=>{
+    if(picker.open&&!picker.contains(event.target)) picker.open=false;
+  });
+  picker.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&picker.open) {
+      event.preventDefault();
+      picker.open=false;
+      summary.focus();
+    }
   });
 }
 if(lake) {
   $("network-name").textContent="Lake County Transit";
   $("cleveland-source").hidden=true;
   $("laketran-source").hidden=false;
-  const credit=document.createElement("a");
-  credit.href="https://laketran.com/about-laketran/use-of-laketran-data/";
-  credit.textContent="Laketran GTFS";
-  $("live-credit").replaceChildren("Data: ",credit);
 }
 const map = L.map("map", { zoomControl:false }).setView(lake?[41.665,-81.346]:[41.495,-81.680],12);
 // Leaflet supplies the controls' accessible names and keyboard behavior.
@@ -366,7 +377,6 @@ $("play").addEventListener("click",()=>{
 $("live").addEventListener("click",()=>{if(replayMode){location.assign(location.pathname);return;}stop();live=true;cursor=Date.now();void frame(true);});
 if(relayURL||lake) {
   document.body.classList.add("live-only");
-  $("live-credit").hidden=false;
   let busy=false, staticSchedule;
   const applySchedule=(at)=>{
     const next=currentSchedule(staticSchedule,at)??emptySchedule;

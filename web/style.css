@@ -23,7 +23,7 @@ body { margin:0; }
   box-shadow:0 .4rem 1.8rem #1a30252e;
 }
 .map-header {
-  inset:var(--edge) var(--edge) auto; display:flex; align-items:center; justify-content:space-between;
+  z-index:1010; inset:var(--edge) var(--edge) auto; display:flex; align-items:center; justify-content:space-between;
   flex-wrap:wrap; gap:.55rem; padding:.55rem .7rem; border-radius:1rem;
 }
 .brand { padding-inline:.3rem; }
@@ -101,11 +101,9 @@ li { margin:.24rem 0; }
 }
 
 .live-only .timeline { display:none; }
-#live-credit:not([hidden]) { white-space:nowrap; font-size:.72rem; }
 @media(max-width:720px) {
   .live-only .side-panel { bottom:2rem; }
   .live-only .leaflet-top.leaflet-right { top:var(--map-header-end,9rem); }
-  #live-credit:not([hidden]) { grid-column:1 / -1; grid-row:3; }
 }
 
 /* Use one locally served Lucide sprite and keep the compact controls tappable. */
@@ -157,6 +155,37 @@ li { margin:.24rem 0; }
 
 #place::placeholder { color:var(--muted); opacity:1; }
 
-/* Keep the second network out of the layout until the map opts in. */
-#network-picker { grid-column:1 / -1; margin:0; }
+/* Native disclosure with navigable cards, rather than a text-only select. */
+#network-picker { position:relative; flex:0 0 clamp(12rem,19vw,16rem); }
 #network-picker[hidden] { display:none; }
+#network-picker summary {
+  display:flex; align-items:center; justify-content:space-between; gap:.8rem;
+  list-style:none; padding:.45rem .75rem; min-height:44px; border-radius:.65rem;
+  border:1px solid var(--line); background:var(--control);
+}
+#network-picker summary::-webkit-details-marker { display:none; }
+.network-kicker { display:block; color:var(--muted); font-size:.72rem; line-height:1.15; }
+.network-chevron {
+  flex:none; width:.48rem; height:.48rem; margin-right:.15rem;
+  border-right:2px solid currentColor; border-bottom:2px solid currentColor;
+  transform:translateY(-25%) rotate(45deg);
+}
+#network-picker[open] .network-chevron { transform:translateY(25%) rotate(225deg); }
+.network-options {
+  position:absolute; z-index:2; top:calc(100% + .35rem); left:0;
+  width:min(20rem, calc(100vw - 2 * var(--edge) - 1.4rem - 2px));
+  display:grid; gap:.35rem; padding:.35rem; border:1px solid var(--line);
+  border-radius:.8rem; background:var(--paper); box-shadow:0 .6rem 1.5rem #101c1d55;
+}
+.network-options a {
+  display:grid; gap:.2rem; padding:.55rem .7rem; border:1px solid transparent;
+  border-radius:.55rem; color:var(--ink); text-decoration:none;
+}
+.network-options a span { color:var(--muted); font-size:.83rem; }
+.network-options a[aria-current="page"] { border-color:var(--line); background:var(--control); }
+.network-options a:hover,.network-options a:focus-visible { background:var(--mint); }
+@media(max-width:720px) {
+  #network-picker { grid-column:1 / -1; grid-row:2; }
+  #network-picker:not([hidden]) + .map-search { grid-row:3; }
+  .network-options { width:100%; }
+}
