@@ -1,3 +1,4 @@
+import { busHeading, nextReportedStop } from "./bus-direction.js";
 import { findPlaces, nearbyStops, validPoint, clevelandDay } from "./nearby.js";
 import { routeColor } from "./route-color.js";
 import { currentSchedule } from "./live-schedule.js";
@@ -20,6 +21,8 @@ for (const button of themeButtons) button.addEventListener("click",()=>{
   try { localStorage.setItem(themeKey,value); } catch {}
 });
 const busSymbol=$("bus-symbol").content.firstElementChild;
+const directionSymbol=$("bus-direction-symbol").content.firstElementChild;
+let indexedStops, stopsById;
 
 const header=document.querySelector(".map-header");
 if("ResizeObserver" in window) new ResizeObserver(()=>{
@@ -139,7 +142,7 @@ function vehicleDetails(v,t,when) {
   if (!v) {set(target,chosen ? "This vehicle is not in the current frame." : "Select a vehicle marker or a vehicle from the list."); return;}
   const title = el("strong", `${v.label ?? v.id} · ${routeName(v.route)}`);
   const report = v.reportedAt ? `Last position at ${fmt.format(v.reportedAt)}${when-v.reportedAt>90_000?" (stale)":""}` : "Position report time unavailable";
-  const predicted = t?.stops.find(s=>s.at && s.at>=when && s.relationship!==1 && s.relationship!==2);
+  const predicted = nextReportedStop(t,when);
   target.replaceChildren(title,el("p",delayText(t?.delay ?? predicted?.delay)),el("p",report));
   if (typeof v.speed==="number" && Number.isFinite(v.speed)) target.append(el("p",`Speed ${Math.round(v.speed*2.23694)} mph`));
   if (predicted) target.append(el("p",`Next reported stop ${predicted.id ?? predicted.sequence}: ${fmt.format(predicted.at)}`));
@@ -174,6 +177,10 @@ function render(frame) {
     }
     return null;
   };
+  if (!stopsById || indexedStops!==routeData.stops) {
+    indexedStops=routeData.stops;
+    stopsById=new Map((indexedStops??[]).map(stop=>[stop.id,stop]));
+  }
   markers.clearLayers();
   const oldFocus=document.activeElement?.dataset?.vehicle;
   const buttons=vehicles.map((v)=>{
@@ -184,6 +191,13 @@ function render(frame) {
     const color=routeColor(v.route);
     const markerNode=marker.getElement();
     markerNode?.style.setProperty("--route-ink",color);
+    const stopId=nextReportedStop(t,frame.at)?.id;
+    const heading=busHeading(v,stopId==null?null:stopsById.get(stopId));
+    if(markerNode && heading!==null) {
+      const arrow=directionSymbol.cloneNode(true);
+      arrow.style.setProperty("--bus-heading",`${heading}deg`);
+      markerNode.append(arrow);
+    }
     markerNode?.setAttribute("aria-label", `${v.label??v.id}, ${routeName(v.route)}, ${delayText(d)}`);
     const button=el("button",`${v.label??v.id} · ${routeName(v.route)}`);
     const chip=el("span","");
