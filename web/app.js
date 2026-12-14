@@ -1,3 +1,4 @@
+import { busHeading, nextReportedStop } from "./bus-direction.js";
 import { findPlaces, nearbyStops, validPoint, clevelandDay } from "./nearby.js";
 import { routeColor } from "./route-color.js";
 import { currentSchedule } from "./live-schedule.js";
@@ -20,6 +21,8 @@ for (const button of themeButtons) button.addEventListener("click",()=>{
   try { localStorage.setItem(themeKey,value); } catch {}
 });
 const busSymbol=$("bus-symbol").content.firstElementChild;
+const directionSymbol=$("bus-direction-symbol").content.firstElementChild;
+let indexedStops, stopsById;
 
 const header=document.querySelector(".map-header");
 if("ResizeObserver" in window) new ResizeObserver(()=>{
@@ -30,20 +33,31 @@ const params=new URLSearchParams(location.search);
 const lakeEnabled=import.meta.env.VITE_RTA_LAKETRAN==="true";
 const lake=lakeEnabled&&params.get("agency")==="laketran";
 if(lakeEnabled) {
-  $("network-picker").hidden=false;
-  $("network").value=lake?"laketran":"cleveland";
-  $("network").addEventListener("change",()=>{
-    location.assign($("network").value==="laketran"?"?agency=laketran":location.pathname);
+  const picker=$("network-picker"), summary=picker.querySelector("summary");
+  picker.hidden=false;
+  if(import.meta.env.VITE_RTA_LAKETRAN_LIVE==="true") {
+    $("laketran-description").textContent="Live vehicles when available and official Lake County schedules. No replay.";
+  }
+  if(lake) {
+    $("selected-network").textContent="Laketran";
+    $("cleveland-network").removeAttribute("aria-current");
+    $("laketran-network").setAttribute("aria-current","page");
+  }
+  document.addEventListener("click",event=>{
+    if(picker.open&&!picker.contains(event.target)) picker.open=false;
+  });
+  picker.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&picker.open) {
+      event.preventDefault();
+      picker.open=false;
+      summary.focus();
+    }
   });
 }
 if(lake) {
   $("network-name").textContent="Lake County Transit";
   $("cleveland-source").hidden=true;
   $("laketran-source").hidden=false;
-  const credit=document.createElement("a");
-  credit.href="https://laketran.com/about-laketran/use-of-laketran-data/";
-  credit.textContent="Laketran GTFS";
-  $("live-credit").replaceChildren("Data: ",credit);
 }
 const map = L.map("map", { zoomControl:false }).setView(lake?[41.665,-81.346]:[41.495,-81.680],12);
 // Leaflet supplies the controls' accessible names and keyboard behavior.
@@ -84,10 +98,21 @@ const emptySchedule = {routes:[],shapes:[]};
 let activeFrame, routeData = emptySchedule, scheduleKey, activeRequest, playbackTimer;
 let drawnLiveSchedule, drawnLiveRoute;
 const set = (node,text) => { node.textContent = text; };
+let nextRefreshAt;
+const refreshCountdown=$("refresh-countdown"), refreshSeconds=$("refresh-seconds");
+function updateRefreshCountdown() {
+  const visible=nextRefreshAt!==undefined && $("mode").dataset.healthy==="true" && document.visibilityState==="visible";
+  refreshCountdown.hidden=!visible;
+  if(visible) {
+    const value=`${Math.max(0,Math.ceil((nextRefreshAt-performance.now())/1000))}s`;
+    if(refreshSeconds.textContent!==value) set(refreshSeconds,value);
+  }
+}
 function setMode(label,healthy=false) {
   const status=$("mode"), copy=$("mode-label");
   status.dataset.healthy=String(healthy);
   if(copy.textContent!==label) set(copy,label);
+  updateRefreshCountdown();
 }
 const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
 const routeName = (id) => routeData.routes.find((r)=>r.id===id)?.label ?? id ?? "Route unavailable";
@@ -139,7 +164,7 @@ function vehicleDetails(v,t,when) {
   if (!v) {set(target,chosen ? "This vehicle is not in the current frame." : "Select a vehicle marker or a vehicle from the list."); return;}
   const title = el("strong", `${v.label ?? v.id} · ${routeName(v.route)}`);
   const report = v.reportedAt ? `Last position at ${fmt.format(v.reportedAt)}${when-v.reportedAt>90_000?" (stale)":""}` : "Position report time unavailable";
-  const predicted = t?.stops.find(s=>s.at && s.at>=when && s.relationship!==1 && s.relationship!==2);
+  const predicted = nextReportedStop(t,when);
   target.replaceChildren(title,el("p",delayText(t?.delay ?? predicted?.delay)),el("p",report));
   if (typeof v.speed==="number" && Number.isFinite(v.speed)) target.append(el("p",`Speed ${Math.round(v.speed*2.23694)} mph`));
   if (predicted) target.append(el("p",`Next reported stop ${predicted.id ?? predicted.sequence}: ${fmt.format(predicted.at)}`));
@@ -174,6 +199,10 @@ function render(frame) {
     }
     return null;
   };
+  if (!stopsById || indexedStops!==routeData.stops) {
+    indexedStops=routeData.stops;
+    stopsById=new Map((indexedStops??[]).map(stop=>[stop.id,stop]));
+  }
   markers.clearLayers();
   const oldFocus=document.activeElement?.dataset?.vehicle;
   const buttons=vehicles.map((v)=>{
@@ -184,6 +213,13 @@ function render(frame) {
     const color=routeColor(v.route);
     const markerNode=marker.getElement();
     markerNode?.style.setProperty("--route-ink",color);
+    const stopId=nextReportedStop(t,frame.at)?.id;
+    const heading=busHeading(v,stopId==null?null:stopsById.get(stopId));
+    if(markerNode && heading!==null) {
+      const arrow=directionSymbol.cloneNode(true);
+      arrow.style.setProperty("--bus-heading",`${heading}deg`);
+      markerNode.append(arrow);
+    }
     markerNode?.setAttribute("aria-label", `${v.label??v.id}, ${routeName(v.route)}, ${delayText(d)}`);
     const button=el("button",`${v.label??v.id} · ${routeName(v.route)}`);
     const chip=el("span","");
@@ -341,7 +377,6 @@ $("play").addEventListener("click",()=>{
 $("live").addEventListener("click",()=>{if(replayMode){location.assign(location.pathname);return;}stop();live=true;cursor=Date.now();void frame(true);});
 if(relayURL||lake) {
   document.body.classList.add("live-only");
-  $("live-credit").hidden=false;
   let busy=false, staticSchedule;
   const applySchedule=(at)=>{
     const next=currentSchedule(staticSchedule,at)??emptySchedule;
@@ -376,9 +411,26 @@ if(relayURL||lake) {
   };
   controls();
   if(relayURL) {
-    void refresh();
-    document.addEventListener("visibilitychange",refresh);
-    setInterval(refresh,step);
+    let refreshTimer, countdownTimer;
+    const tick=()=>{
+      nextRefreshAt=performance.now()+step;
+      refreshTimer=setTimeout(tick,step);
+      updateRefreshCountdown();
+      void refresh();
+    };
+    const syncLiveRefresh=()=>{
+      clearTimeout(refreshTimer);
+      clearInterval(countdownTimer);
+      if(document.visibilityState==="visible") {
+        tick();
+        countdownTimer=setInterval(updateRefreshCountdown,1000);
+      } else {
+        nextRefreshAt=undefined;
+        updateRefreshCountdown();
+      }
+    };
+    document.addEventListener("visibilitychange",syncLiveRefresh);
+    syncLiveRefresh();
   } else {
     setMode("SCHEDULE ONLY");
     set($("count"),"Scheduled routes and stops");
