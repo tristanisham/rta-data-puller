@@ -133,11 +133,26 @@ li { margin:.24rem 0; }
 .header-actions .pill { max-width:7rem; white-space:normal; text-align:center; }
 .route-swatch:not([hidden]) { display:inline-block; vertical-align:middle; flex:none; width:.75rem; height:.75rem; border-radius:50%; background:var(--route-ink,#76818e); border:1px solid var(--ink); }
 .vehicle-button { display:inline-flex; gap:.4rem; align-items:center; text-align:left; }
-#mode[data-healthy="true"] { position:relative; width:.72rem; height:.72rem; padding:0; background:#ff484f; border-radius:50%; flex:none; }
+#mode[data-healthy="true"] {
+  display:flex; align-items:center; justify-content:center; gap:.35rem; flex:none;
+  border:1px solid var(--line); border-radius:.5rem; padding:.4rem .45rem;
+  font-weight:700; line-height:1.15; color:var(--ink); background:var(--control);
+}
+.live-dot { display:none; }
+#mode[data-healthy="true"] .live-dot {
+  display:block; position:relative; width:.62rem; height:.62rem;
+  background:#ff484f; border-radius:50%; flex:none;
+}
+#refresh-countdown { font-variant-numeric:tabular-nums; }
+#refresh-seconds { display:inline-block; min-width:2.25ch; text-align:right; }
+@media(max-width:420px) {
+  .header-actions { gap:.3rem; }
+  #mode[data-healthy="true"] { max-width:4.7rem; }
+}
 #mode[data-healthy="true"] #mode-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; clip:rect(0,0,0,0); overflow:hidden; white-space:nowrap; }
-#mode[data-healthy="true"]::after { position:absolute; inset:0; content:""; border:1px solid #ff484f; border-radius:inherit; animation:live-pulse 1.8s ease-out infinite; pointer-events:none; }
+.live-dot::after { position:absolute; inset:0; content:""; border:1px solid #ff484f; border-radius:inherit; animation:live-pulse 1.8s ease-out infinite; pointer-events:none; }
 @keyframes live-pulse { 0% { transform:scale(1); opacity:.8; } 85%,100% { transform:scale(2); opacity:0; } }
-@media (prefers-reduced-motion:reduce) { #mode[data-healthy="true"]::after { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .live-dot::after { animation:none; } }
 .view-switch { font-size:.76rem; }
 
 #place::placeholder { color:var(--muted); opacity:1; }

@@ -87,10 +87,21 @@ const emptySchedule = {routes:[],shapes:[]};
 let activeFrame, routeData = emptySchedule, scheduleKey, activeRequest, playbackTimer;
 let drawnLiveSchedule, drawnLiveRoute;
 const set = (node,text) => { node.textContent = text; };
+let nextRefreshAt;
+const refreshCountdown=$("refresh-countdown"), refreshSeconds=$("refresh-seconds");
+function updateRefreshCountdown() {
+  const visible=nextRefreshAt!==undefined && $("mode").dataset.healthy==="true" && document.visibilityState==="visible";
+  refreshCountdown.hidden=!visible;
+  if(visible) {
+    const value=`${Math.max(0,Math.ceil((nextRefreshAt-performance.now())/1000))}s`;
+    if(refreshSeconds.textContent!==value) set(refreshSeconds,value);
+  }
+}
 function setMode(label,healthy=false) {
   const status=$("mode"), copy=$("mode-label");
   status.dataset.healthy=String(healthy);
   if(copy.textContent!==label) set(copy,label);
+  updateRefreshCountdown();
 }
 const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
 const routeName = (id) => routeData.routes.find((r)=>r.id===id)?.label ?? id ?? "Route unavailable";
@@ -390,9 +401,26 @@ if(relayURL||lake) {
   };
   controls();
   if(relayURL) {
-    void refresh();
-    document.addEventListener("visibilitychange",refresh);
-    setInterval(refresh,step);
+    let refreshTimer, countdownTimer;
+    const tick=()=>{
+      nextRefreshAt=performance.now()+step;
+      refreshTimer=setTimeout(tick,step);
+      updateRefreshCountdown();
+      void refresh();
+    };
+    const syncLiveRefresh=()=>{
+      clearTimeout(refreshTimer);
+      clearInterval(countdownTimer);
+      if(document.visibilityState==="visible") {
+        tick();
+        countdownTimer=setInterval(updateRefreshCountdown,1000);
+      } else {
+        nextRefreshAt=undefined;
+        updateRefreshCountdown();
+      }
+    };
+    document.addEventListener("visibilitychange",syncLiveRefresh);
+    syncLiveRefresh();
   } else {
     setMode("SCHEDULE ONLY");
     set($("count"),"Scheduled routes and stops");

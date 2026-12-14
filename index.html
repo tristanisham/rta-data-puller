@@ -30,7 +30,11 @@
     </div>
     <small id="live-credit" hidden>Data: <a href="https://www.riderta.com/developers">GCRTA</a> via Swiftly</small>
     <div class="header-actions">
-      <strong id="mode" class="pill" role="status"><span id="mode-label">Loading</span></strong>
+      <div id="mode" class="pill">
+        <strong id="mode-label" role="status">Loading</strong>
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="refresh-countdown" aria-live="off" hidden>Refresh in <span id="refresh-seconds"></span></span>
+      </div>
       <div id="theme" class="theme-picker" role="group" aria-label="Appearance">
         <button class="icon-button" type="button" data-appearance="dark" aria-label="Dark mode" aria-pressed="true" title="Dark mode"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#moon"></use></svg></button>
         <button class="icon-button" type="button" data-appearance="light" aria-label="Light mode" aria-pressed="false" title="Light mode"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/lucide.svg#sun"></use></svg></button>
