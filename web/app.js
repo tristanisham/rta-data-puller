@@ -1,3 +1,4 @@
+import { occurrences, localISO } from "./replay-time.js";
 import { findPlaces, nearbyStops, validPoint, clevelandDay } from "./nearby.js";
 import { routeColor } from "./route-color.js";
 import { currentSchedule } from "./live-schedule.js";
@@ -91,7 +92,7 @@ function setMode(label,healthy=false) {
 }
 const el = (tag,value) => Object.assign(document.createElement(tag),{textContent:value});
 const routeName = (id) => routeData.routes.find((r)=>r.id===id)?.label ?? id ?? "Route unavailable";
-const localISO = (date) => new Date(date - new Date(date).getTimezoneOffset()*60_000).toISOString().slice(0,19);
+
 const delayText = (v) => v == null ? "Delay unavailable" : v===0 ? "On time" : `${Math.abs(v) < 60 ? Math.abs(v)+" sec" : (Math.abs(v)/60).toFixed(1)+" min"} ${v>0?"late":"early"}`;
 async function api(path, signal) {
   const r=await fetch(path,{signal});
@@ -327,8 +328,38 @@ $("scrub").addEventListener("keydown",(e)=>{
 
 $("back").addEventListener("click",()=>{stop();seek(cursor-60_000);});
 $("forward").addEventListener("click",()=>{stop();seek(cursor+60_000);});
-$("jump").addEventListener("focus",()=>{if(!$("jump").value)$("jump").value=localISO(cursor);});
-$("jump-form").addEventListener("submit",(e)=>{e.preventDefault();stop();seek(new Date($("jump").value).getTime());});
+const jump = $("jump");
+const occurrence = document.createElement("select");
+occurrence.setAttribute("aria-label", "Occurrence of repeated time");
+occurrence.hidden = true;
+jump.after(occurrence);
+function refreshJump() {
+  const times = occurrences(jump.value);
+  jump.setCustomValidity(jump.value && !times.length ? "This local time does not exist." : "");
+  occurrence.hidden = times.length !== 2;
+  occurrence.replaceChildren();
+  if (times.length === 2) {
+    const format = new Intl.DateTimeFormat(undefined, {hour:"numeric",minute:"2-digit",timeZoneName:"short"});
+    times.forEach((time, i) => occurrence.add(new Option(
+      (i ? "Second" : "First") + " · " + format.format(time), String(time)
+    )));
+    occurrence.selectedIndex = new Date(cursor).getTimezoneOffset() === new Date(times[1]).getTimezoneOffset() ? 1 : 0;
+  }
+}
+$("jump-details").addEventListener("toggle", e => {
+  if (e.target.open) {
+    jump.value = localISO(cursor);
+    refreshJump();
+  }
+});
+jump.addEventListener("input", refreshJump);
+$("jump-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const times = occurrences(jump.value);
+  if (!times.length) return;
+  stop();
+  seek(times[occurrence.selectedIndex] ?? times[0]);
+});
 $("play").addEventListener("click",()=>{
   if(playing){stop();return;} if(bounds.from===null)return;
   if(cursor>=bounds.to) cursor=bounds.from;
